@@ -9,7 +9,22 @@ Use the project's Agent API at `https://media-hub.test-xm.pumpkii.click:8880`. A
 
 The repository adds white-model artifact references in API `1.12.0`; these were verified locally, not on that deployment. Confirm its live OpenAPI before using the new endpoints or fields. For reusable scenes, groups, thumbnails, introductions and versioned white-model edits, use the project [previs-workbench skill](../previs-workbench/SKILL.md).
 
-Run `python3 .Codex/skills/media-hub-video/scripts/media_hub_video.py --help` for the available commands. Use the `server@growup.com` Agent credential: the helper reads only `MEDIA_HUB_SERVER_AGENT_TOKEN`, then the macOS Keychain service `media-hub-agent-token-server-growup` for the current OS user through `scripts/read-server-token.swift`. Do not fall back to shared/admin credentials. Never put the token in a command argument, payload file, skill file, or response.
+## Account selection
+
+Use **Megafeis Service (`service@megafeis.com`)** for railway and locomotive projects, including SS4 cab simulations. Select `--account megafeis` before the subcommand. Use that account for the reference uploads, script, generation, status checks and downloads so the assets and jobs stay under the same owner.
+
+| Account option | Agent identity | Environment variable | macOS Keychain service |
+| --- | --- | --- | --- |
+| `--account megafeis` | `service@megafeis.com` | `MEDIA_HUB_MEGAFEIS_AGENT_TOKEN` | `media-hub-agent-token-megafeis` |
+| `--account server` (default) | `server@growup.com` | `MEDIA_HUB_SERVER_AGENT_TOKEN` | `media-hub-agent-token-server-growup` |
+
+```bash
+python3 .Codex/skills/media-hub-video/scripts/media_hub_video.py --account megafeis profiles
+```
+
+Run the helper with `--help` to see the subcommands. It reads the selected account's environment variable first and then its Keychain service for the current OS user. A missing Megafeis key stops a Megafeis request. The Agent key authenticates the video API. For still-image generation in Media Hub's Image Studio, use a signed-in session for the same account.
+
+Never put the token in a command argument, payload file, skill file, or response.
 
 On this Codex host, reading the Keychain and calling the live API may require an escalated tool execution. A failed sandbox Keychain query, including exit 44, cannot establish that the credential is absent. Retry the helper in the authorized host context before asking for credential configuration; do not copy the token into a command as a workaround. Keychains are host-specific.
 

@@ -11,22 +11,37 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from functools import partial
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 
 DEFAULT_BASE_URL = "https://media-hub.test-xm.pumpkii.click:8880"
-TOKEN_ENV = "MEDIA_HUB_SERVER_AGENT_TOKEN"
+ACCOUNTS = {
+    "server": (
+        "server@growup.com",
+        "MEDIA_HUB_SERVER_AGENT_TOKEN",
+        "media-hub-agent-token-server-growup",
+    ),
+    "megafeis": (
+        "service@megafeis.com",
+        "MEDIA_HUB_MEGAFEIS_AGENT_TOKEN",
+        "media-hub-agent-token-megafeis",
+    ),
+}
 
 
-def token() -> str:
-    value = os.environ.get(TOKEN_ENV, "").strip()
+def token(account: str = "server") -> str:
+    email, token_env, keychain_service = ACCOUNTS[account]
+    value = os.environ.get(token_env, "").strip()
     if value:
+        if not value.startswith("mh_agent_"):
+            raise RuntimeError(f"{token_env} is not a Media Hub Agent token.")
         return value
     if sys.platform == "darwin":
         result = subprocess.run(
-            ["swift", str(Path(__file__).with_name("read-server-token.swift"))],
+            ["swift", str(Path(__file__).with_name("read-agent-token.swift")), keychain_service],
             capture_output=True,
             text=True,
             check=False,
@@ -34,10 +49,10 @@ def token() -> str:
         if result.returncode == 0 and result.stdout.strip():
             return result.stdout.strip()
     raise RuntimeError(
-        "Cannot read the server@growup.com Agent credential on this host. "
+        f"Cannot read the {email} Agent credential on this host. "
         "Retry the Keychain read in an authorized host context before concluding "
-        "it is missing. Use MEDIA_HUB_SERVER_AGENT_TOKEN or the macOS Keychain "
-        "service media-hub-agent-token-server-growup for the current OS user."
+        f"it is missing. Use {token_env} or the macOS Keychain "
+        f"service {keychain_service} for the current OS user."
     )
 
 
@@ -47,10 +62,10 @@ def base_url() -> str:
             or DEFAULT_BASE_URL).rstrip("/")
 
 
-def request(method: str, path: str, payload: dict | None = None):
+def request(method: str, path: str, payload: dict | None = None, *, account: str = "server"):
     body = None if payload is None else json.dumps(payload).encode("utf-8")
     headers = {
-        "Authorization": f"Bearer {token()}",
+        "Authorization": f"Bearer {token(account)}",
         "User-Agent": "codex-media-hub-video/1",
     }
     if body is not None:
@@ -65,8 +80,8 @@ def request(method: str, path: str, payload: dict | None = None):
         raise RuntimeError(f"Agent API connection failed: {exc.reason}") from None
 
 
-def request_json(method: str, path: str, payload: dict | None = None):
-    with request(method, path, payload) as response:
+def request_json(method: str, path: str, payload: dict | None = None, *, account: str = "server"):
+    with request(method, path, payload, account=account) as response:
         return json.load(response)
 
 
@@ -77,7 +92,7 @@ def read_payload(path: str) -> dict:
     return value
 
 
-def upload_image(path: str):
+def upload_image(path: str, *, account: str = "server"):
     image_path = Path(path)
     data = image_path.read_bytes()
     if not 0 < len(data) <= 5_000_000:
@@ -94,10 +109,11 @@ def upload_image(path: str):
             "size_bytes": len(data),
             "content_base64": base64.b64encode(data).decode("ascii"),
         },
+        account=account,
     )
 
 
-def upload_video(path: str):
+def upload_video(path: str, *, account: str = "server"):
     video_path = Path(path)
     size = video_path.stat().st_size
     if video_path.suffix.lower() != ".mp4" or not 0 < size <= 50_000_000:
@@ -107,15 +123,15 @@ def upload_video(path: str):
         "content_type": "video/mp4",
         "size_bytes": size,
         "content_base64": base64.b64encode(video_path.read_bytes()).decode("ascii"),
-    })
+    }, account=account)
 
 
-def download_video(job_id: str, output: str) -> dict:
+def download_video(job_id: str, output: str, *, account: str = "server") -> dict:
     output_path = Path(output)
     part_path = output_path.with_name(output_path.name + ".part")
     path = f"/api/v1/generations/{quote(job_id, safe='')}/video"
     try:
-        with request("GET", path) as response, part_path.open("wb") as target:
+        with request("GET", path, account=account) as response, part_path.open("wb") as target:
             while chunk := response.read(1024 * 1024):
                 target.write(chunk)
         part_path.replace(output_path)
@@ -131,6 +147,10 @@ def download_video(job_id: str, output: str) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--account", choices=ACCOUNTS, default="server",
+        help="Use megafeis for railway projects (default: server).",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("profiles", help="List available generation profiles")
     jobs = commands.add_parser("jobs", help="List generation jobs")
@@ -170,20 +190,21 @@ def main() -> int:
     video.add_argument("job_id")
     video.add_argument("output")
     args = parser.parse_args()
+    api = partial(request_json, account=args.account)
 
     if args.command == "profiles":
-        result = request_json("GET", "/api/v1/generation-profiles")
+        result = api("GET", "/api/v1/generation-profiles")
     elif args.command == "jobs":
         query = urlencode({k: v for k, v in {
             "status": args.status, "page": args.page, "page_size": args.page_size,
             "whole_videos_only": "true" if args.whole_videos_only else None,
         }.items() if v is not None})
-        result = request_json("GET", "/api/v1/generations?" + query)
+        result = api("GET", "/api/v1/generations?" + query)
     elif args.command == "scripts":
         query = urlencode({"page": args.page, "page_size": args.page_size})
-        result = request_json("GET", "/api/v1/scripts?" + query)
+        result = api("GET", "/api/v1/scripts?" + query)
     elif args.command == "script":
-        result = request_json("GET", f"/api/v1/scripts/{quote(args.script_id, safe='')}")
+        result = api("GET", f"/api/v1/scripts/{quote(args.script_id, safe='')}")
     elif args.command == "assemble":
         payload = {
             "source_job_ids": args.source_job_ids,
@@ -191,27 +212,27 @@ def main() -> int:
             "rebuild": args.rebuild if args.rebuild else None,
         }
         payload = {key: value for key, value in payload.items() if value is not None} or None
-        result = request_json("POST", f"/api/v1/scripts/{quote(args.script_id, safe='')}/assemble", payload)
+        result = api("POST", f"/api/v1/scripts/{quote(args.script_id, safe='')}/assemble", payload)
     elif args.command == "job":
-        result = request_json("GET", f"/api/v1/generations/{quote(args.job_id, safe='')}")
+        result = api("GET", f"/api/v1/generations/{quote(args.job_id, safe='')}")
     elif args.command == "retry":
-        result = request_json("POST", f"/api/v1/generations/{quote(args.job_id, safe='')}/retry")
+        result = api("POST", f"/api/v1/generations/{quote(args.job_id, safe='')}/retry")
     elif args.command == "optimize":
-        result = request_json("POST", "/api/v1/prompts/optimize", read_payload(args.payload))
+        result = api("POST", "/api/v1/prompts/optimize", read_payload(args.payload))
     elif args.command == "generate":
-        result = request_json("POST", "/api/v1/generations", read_payload(args.payload))
+        result = api("POST", "/api/v1/generations", read_payload(args.payload))
     elif args.command == "create-script":
-        result = request_json("POST", "/api/v1/scripts", read_payload(args.payload))
+        result = api("POST", "/api/v1/scripts", read_payload(args.payload))
     elif args.command == "generate-shots":
-        result = request_json("POST", f"/api/v1/scripts/{quote(args.script_id, safe='')}/generate", read_payload(args.payload))
+        result = api("POST", f"/api/v1/scripts/{quote(args.script_id, safe='')}/generate", read_payload(args.payload))
     elif args.command == "edit":
-        result = request_json("POST", f"/api/v1/generations/{quote(args.source_job_id, safe='')}/edits", read_payload(args.payload))
+        result = api("POST", f"/api/v1/generations/{quote(args.source_job_id, safe='')}/edits", read_payload(args.payload))
     elif args.command == "upload":
-        result = upload_image(args.image)
+        result = upload_image(args.image, account=args.account)
     elif args.command == "upload-video":
-        result = upload_video(args.video)
+        result = upload_video(args.video, account=args.account)
     else:
-        result = download_video(args.job_id, args.output)
+        result = download_video(args.job_id, args.output, account=args.account)
 
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0

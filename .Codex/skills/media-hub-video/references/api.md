@@ -6,6 +6,8 @@ Repository API `1.12.0` adds the reusable Crucible scene library and stored arti
 
 ## Generation
 
+For railway projects, pass `--account megafeis` before the helper subcommand. The [account selection instructions](../SKILL.md#account-selection) identify the credential and explain how to keep references and jobs under `service@megafeis.com`.
+
 For white-model composition and subject placement, use the [still-image workflow](../SKILL.md#generate-from-white-modelprevis). Set `generation_mode: base` and `first_frame` to an original photo that fits the intended opening or a reviewed photorealistic still made from the layout. Omit `reference_video` and `reference_artifact_id`. Additional images are subject or style references within the selected profile's image limit. Verify the saved image-guided job has the expected `sourceImageContentType` and an empty `referenceVideo`.
 
 `POST /api/v1/generations` requires `prompt`. Useful optional fields: `title`, `language` (`zh` or `en`), `duration_seconds` (5–60, default 30), `quality_preset` (`fast`, `balanced`, `quality`), `generation_profile`, `seed`, `width`, `height`, `scheduled_at`, `first_frame`, `reference_images`, and `dialogues`. Dimensions must be multiples of 32 from 64 through 1344. A first frame has `storage_key`, `name`, and `content_type`. Reference images additionally need `role` (`style` or `subject`), up to four if the chosen profile supports them. Use `profiles` to check `maxReferenceImages` and `maxReferenceAudios` before setting references.
