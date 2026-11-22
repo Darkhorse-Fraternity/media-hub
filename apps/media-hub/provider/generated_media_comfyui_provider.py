@@ -104,6 +104,7 @@ HIDREAM_IMAGE_REQUIRED_NODES = (
     "CLIPTextEncode",
     "ModelNoiseScale",
     "HiDreamO1PatchSeamSmoothing",
+    "ModelAttentionBackend",
     "EmptyHiDreamO1LatentImage",
     "HiDreamO1ReferenceImages",
     "LoadImage",
@@ -111,6 +112,7 @@ HIDREAM_IMAGE_REQUIRED_NODES = (
     "KSamplerSelect",
     "SamplerCustom",
     "VAEDecode",
+    "ImageScale",
     "SaveImage",
 )
 H3_IMAGE_REQUIRED_NODES = (
@@ -162,6 +164,62 @@ def _canonical_json(value: Any) -> bytes:
 
 def _checksum(value: bytes) -> str:
     return f"sha256:{hashlib.sha256(value).hexdigest()}"
+
+
+def _validate_generated_image(content: bytes) -> None:
+    width, height = 256, 144
+    try:
+        decoded = subprocess.run(
+            [
+                "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-threads", "1",
+                "-i", "pipe:0", "-map", "0:v:0", "-frames:v", "1",
+                "-vf", f"scale={width}:{height}:flags=neighbor", "-f", "rawvideo",
+                "-pix_fmt", "gray", "pipe:1",
+            ],
+            input=content, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=15, check=True,
+        ).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ProviderJobError(
+            "provider_output_image_decode_failed", "generated image could not be decoded",
+        ) from exc
+    if len(decoded) != width * height:
+        raise ProviderJobError(
+            "provider_output_image_decode_failed", "generated image could not be decoded",
+        )
+
+    # A broken denoising pass can produce valid PNG bytes with dense,
+    # clipped black/white texture across the entire image. Detect it
+    # across tiles so a window, text, or any one busy region can pass.
+    tile_width, tile_height = 64, 48
+    noisy_tiles = 0
+    for y in range(0, height, tile_height):
+        for x in range(0, width, tile_width):
+            rows = [
+                decoded[row * width + x:row * width + x + tile_width]
+                for row in range(y, y + tile_height)
+            ]
+            extremes = sum(value <= 10 or value >= 245 for row in rows for value in row)
+            across = sum(
+                abs(left - right) >= 40
+                for row in rows
+                for left, right in zip(row, row[1:])
+            )
+            down = sum(
+                abs(top - bottom) >= 40
+                for upper_row, lower_row in zip(rows, rows[1:])
+                for top, bottom in zip(upper_row, lower_row)
+            )
+            if (
+                extremes >= 0.25 * tile_width * tile_height
+                and across >= 0.45 * (tile_width - 1) * tile_height
+                and down >= 0.45 * tile_width * (tile_height - 1)
+            ):
+                noisy_tiles += 1
+    if noisy_tiles >= 10:
+        raise ProviderJobError(
+            "provider_output_image_noise", "generated image contains pervasive clipped pixel noise",
+        )
 
 
 def _required_string(value: Any, field: str) -> str:
@@ -831,7 +889,30 @@ class ComfyUiClient:
     def upload_image(self, content: bytes, filename: str, subfolder: str) -> str:
         return self.upload_input(content, filename, subfolder)
 
-    def free_memory(self) -> None:
+    def _cleanup_json(
+        self, method: str, path: str, *, deadline: float, poll_seconds: float,
+    ) -> dict[str, Any]:
+        last_error: ProviderJobError | None = None
+        while (remaining := deadline - time.monotonic()) > 0:
+            try:
+                return self._json(method, path, timeout=min(8.0, remaining))
+            except ProviderJobError as exc:
+                cause = exc.__cause__
+                if exc.code != "comfyui_unavailable" or (
+                    isinstance(cause, HTTPError) and cause.code not in {408, 429} and cause.code < 500
+                ):
+                    raise
+                last_error = exc
+                time.sleep(max(0.0, min(poll_seconds, deadline - time.monotonic())))
+        raise ProviderJobError(
+            "comfyui_cleanup_timeout",
+            "platform ComfyUI did not respond during GPU cleanup",
+            failure_stage="gpu_cleanup",
+            retryable=True,
+        ) from last_error
+
+    def free_memory(self, *, timeout_seconds: float = 180.0, poll_seconds: float = 0.5) -> None:
+        deadline = time.monotonic() + timeout_seconds
         self._request(
             "POST",
             "/free",
@@ -840,7 +921,15 @@ class ComfyUiClient:
                 separators=(",", ":"),
             ).encode(),
             headers={"content-type": "application/json"},
+            timeout=min(60.0, timeout_seconds),
         )
+        while True:
+            queue = self._cleanup_json(
+                "GET", "/queue", deadline=deadline, poll_seconds=poll_seconds,
+            )
+            if queue.get("queue_running") == [] and queue.get("queue_pending") == []:
+                return
+            time.sleep(max(0.0, min(poll_seconds, deadline - time.monotonic())))
 
     def queue_prompt(self, prompt: dict[str, Any], client_id: str) -> str:
         value = self._json("POST", "/prompt", {"prompt": prompt, "client_id": client_id})
@@ -1729,7 +1818,18 @@ def _build_comfyui_hidream_o1_image_prompt(
     steps: int,
     cfg: float,
 ) -> dict[str, Any]:
-    """Build the versioned HiDream-O1 graph verified on the 5090 ComfyUI host."""
+    """Build the HiDream-O1 text-to-image or reference-edit graph."""
+    render_width, render_height = width, height
+    # 1344x768 is Image Studio's widescreen preset. Render these ratios at
+    # HiDream Full's trained 16:9 size, then center-crop and downsample.
+    if (
+        reference_image_refs
+        and width <= 2560
+        and 7 * height <= 4 * width
+        and 9 * width <= 16 * height
+    ):
+        render_width, render_height = 2560, 1440
+        steps = max(steps, 40)
     nodes: dict[str, Any] = {
         "1": {
             "class_type": "CheckpointLoaderSimple",
@@ -1761,7 +1861,7 @@ def _build_comfyui_hidream_o1_image_prompt(
         },
         "6": {
             "class_type": "EmptyHiDreamO1LatentImage",
-            "inputs": {"width": width, "height": height, "batch_size": 1},
+            "inputs": {"width": render_width, "height": render_height, "batch_size": 1},
         },
         "7": {
             "class_type": "BasicScheduler",
@@ -1775,6 +1875,10 @@ def _build_comfyui_hidream_o1_image_prompt(
         "8": {
             "class_type": "KSamplerSelect",
             "inputs": {"sampler_name": "dpmpp_2m_sde_gpu"},
+        },
+        "11": {
+            "class_type": "ModelAttentionBackend",
+            "inputs": {"model": ["5", 0], "attention": "pytorch attention"},
         },
     }
     positive_ref: list[Any] = ["2", 0]
@@ -1800,12 +1904,22 @@ def _build_comfyui_hidream_o1_image_prompt(
         }
         positive_ref = ["19", 0]
         negative_ref = ["19", 1]
+    image_ref: list[Any] = ["10", 0]
+    if (render_width, render_height) != (width, height):
+        nodes["12"] = {
+            "class_type": "ImageScale",
+            "inputs": {
+                "image": image_ref, "width": width, "height": height,
+                "upscale_method": "lanczos", "crop": "center",
+            },
+        }
+        image_ref = ["12", 0]
     nodes.update(
         {
             "9": {
                 "class_type": "SamplerCustom",
                 "inputs": {
-                    "model": ["5", 0],
+                    "model": ["11", 0],
                     "add_noise": True,
                     "noise_seed": seed,
                     "cfg": cfg,
@@ -1822,7 +1936,7 @@ def _build_comfyui_hidream_o1_image_prompt(
             },
             "70": {
                 "class_type": "SaveImage",
-                "inputs": {"images": ["10", 0], "filename_prefix": filename_prefix},
+                "inputs": {"images": image_ref, "filename_prefix": filename_prefix},
             },
         }
     )
@@ -3115,6 +3229,8 @@ class ProviderService:
                     )
                     content = self._run_or_resume_comfyui_prompt(job_id, prompt)
                 is_image_output = profile.adapter in COMFYUI_IMAGE_ADAPTER_KINDS
+                if is_image_output:
+                    _validate_generated_image(content)
                 extension = "png" if is_image_output else "mp4"
                 content_type = "image/png" if is_image_output else "video/mp4"
                 contract = IMAGE_SAMPLE_CONTRACT if is_image_output else SAMPLE_CONTRACT

@@ -1,7 +1,7 @@
 {
   "platform-hidream-o1-image-v1": {
     "adapter": "comfyui_hidream_o1_image.v1",
-    "workflow_version": "comfyui-hidream-o1-bf16-20step-v1",
+    "workflow_version": "comfyui-hidream-o1-bf16-v2",
     "model_version": "hidream-o1-image-bf16",
     "models": {
       "checkpoint": "hidream_o1_image_bf16.safetensors"

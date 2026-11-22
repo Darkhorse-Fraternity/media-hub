@@ -4,6 +4,7 @@ import importlib.util
 import base64
 from dataclasses import replace
 import json
+import random
 import sys
 import threading
 import types
@@ -474,6 +475,8 @@ class HiDreamImageWorkflowTests(unittest.TestCase):
         self.assertEqual(workflow["6"]["class_type"], "EmptyHiDreamO1LatentImage")
         self.assertEqual(workflow["9"]["inputs"]["positive"], ["2", 0])
         self.assertEqual(workflow["70"]["class_type"], "SaveImage")
+        self.assertEqual(workflow["7"]["inputs"]["steps"], 20)
+        self.assertEqual(workflow["70"]["inputs"]["images"], ["10", 0])
 
     def test_reference_edit_attaches_ordered_images(self) -> None:
         workflow = provider._build_comfyui_hidream_o1_image_prompt(
@@ -496,6 +499,8 @@ class HiDreamImageWorkflowTests(unittest.TestCase):
              "images.image_1": ["21", 0], "images.image_2": ["22", 0]},
         )
         self.assertEqual(workflow["9"]["inputs"]["positive"], ["19", 0])
+        self.assertEqual(workflow["9"]["inputs"]["model"], ["11", 0])
+        self.assertEqual(workflow["11"]["inputs"]["attention"], "pytorch attention")
 
     def test_single_reference_supplies_v3_autogrow_required_input(self) -> None:
         workflow = provider._build_comfyui_hidream_o1_image_prompt(
@@ -509,6 +514,26 @@ class HiDreamImageWorkflowTests(unittest.TestCase):
         self.assertEqual(inputs["images.image_1"], ["21", 0])
         self.assertNotIn("images", inputs)
         self.assertNotIn("images.image_2", inputs)
+
+    def test_widescreen_edits_render_at_trained_size_and_save_at_requested_size(self) -> None:
+        for width, height in ((1024, 576), (1344, 768), (2560, 1440)):
+            with self.subTest(width=width, height=height):
+                workflow = provider._build_comfyui_hidream_o1_image_prompt(
+                    hidream_profile(), reference_image_refs=["job/ref.png"],
+                    positive="Render the cab", negative="watermark", width=width, height=height,
+                    seed=8, filename_prefix="test/hidream-edit", steps=20, cfg=5,
+                )
+                self.assertEqual(workflow["6"]["inputs"], {"width": 2560, "height": 1440, "batch_size": 1})
+                self.assertEqual(workflow["7"]["inputs"]["steps"], 40)
+                if width == 2560:
+                    self.assertNotIn("12", workflow)
+                    self.assertEqual(workflow["70"]["inputs"]["images"], ["10", 0])
+                else:
+                    self.assertEqual(workflow["12"]["inputs"], {
+                        "image": ["10", 0], "width": width, "height": height,
+                        "upscale_method": "lanczos", "crop": "center",
+                    })
+                    self.assertEqual(workflow["70"]["inputs"]["images"], ["12", 0])
 
     def test_request_allows_text_to_image_without_source_artifacts(self) -> None:
         profile = hidream_profile()
@@ -587,6 +612,54 @@ class HiDreamImageWorkflowTests(unittest.TestCase):
             }
         )
         self.assertEqual(normalized["source_artifacts"][0]["role"], "reference")
+
+
+class ImageOutputValidationTests(unittest.TestCase):
+    def test_rejects_pervasive_clipped_noise(self) -> None:
+        rng = random.Random(518)
+        samples = bytearray()
+        value = 0
+        for _ in range(256 * 144):
+            if rng.random() < 0.7:
+                value = 255 - value
+            samples.append(value)
+        with patch.object(provider.subprocess, "run", return_value=types.SimpleNamespace(stdout=samples)):
+            with self.assertRaises(provider.ProviderJobError) as error:
+                provider._validate_generated_image(b"png")
+        self.assertEqual(error.exception.code, "provider_output_image_noise")
+        self.assertEqual(error.exception.failure_stage, "output_validation")
+
+    def test_allows_a_bright_window_and_dark_surround(self) -> None:
+        samples = bytes([230] * 32 + [5] * 224) * 144
+        with patch.object(provider.subprocess, "run", return_value=types.SimpleNamespace(stdout=samples)):
+            provider._validate_generated_image(b"png")
+
+    def test_rejects_noise_with_fewer_clipped_pixels(self) -> None:
+        samples = bytes(random.Random(40).choices(
+            [0, 63, 126, 192, 255], weights=[14, 24, 24, 24, 14], k=256 * 144,
+        ))
+        with patch.object(provider.subprocess, "run", return_value=types.SimpleNamespace(stdout=samples)):
+            with self.assertRaisesRegex(provider.ProviderJobError, "pervasive clipped pixel noise"):
+                provider._validate_generated_image(b"png")
+
+
+class ComfyUiCleanupTests(unittest.TestCase):
+    def test_waits_through_a_transient_queue_timeout(self) -> None:
+        client = provider.ComfyUiClient("http://comfyui")
+        with (
+            patch.object(client, "_request", side_effect=[
+                b"",
+                provider.ProviderJobError("comfyui_unavailable", "request timed out"),
+                b'{"queue_running":[["prompt"]],"queue_pending":[]}',
+                b'{"queue_running":[],"queue_pending":[]}',
+            ]) as request,
+            patch.object(provider.time, "sleep"),
+        ):
+            client.free_memory()
+        self.assertEqual([call.args for call in request.call_args_list], [
+            ("POST", "/free"), ("GET", "/queue"), ("GET", "/queue"), ("GET", "/queue"),
+        ])
+        self.assertTrue(all(call.kwargs["timeout"] <= 8 for call in request.call_args_list[1:]))
 
 
 class ComfyUiStepTimeoutTests(unittest.TestCase):
@@ -786,7 +859,9 @@ class H3ImageWorkflowTests(unittest.TestCase):
         ).items()))
         profile = provider.ProviderProfile.from_mapping(profile_name, mapping)
         prompts = []
-        image = b"image-fixture"
+        image = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoWrITAAOLAeDWFqddAAAAAElFTkSuQmCC"
+        )
 
         def wait_for_history(*_args, **_kwargs):
             self.assertEqual(service.queue_snapshot()["active_phase"], "processing")

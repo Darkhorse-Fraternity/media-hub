@@ -106,9 +106,18 @@ Set `MEDIA_HUB_IMAGE_PROFILE=platform-minimax-h3-image-v1` to use H3 Image
 after verifying Provider readiness. Each job records its profile so retries
 continue with the original model.
 
+Install FFmpeg on the Provider host. It decodes completed images before the
+Provider publishes them and rejects damaged files and pervasive clipped noise.
+HiDream widescreen reference edits from 7:4 through 16:9, including the
+1344×768 preset, render at the trained 2560×1440 size with at least 40 steps
+for requests up to that size. ComfyUI crops to the requested aspect ratio
+when needed and downsamples to the requested dimensions.
+
 1. Prepare ComfyUI 0.45.0 or newer and install the four files listed in
    [ComfyUI's H3 Image guide](https://docs.comfy.org/tutorials/image/minimax/minimax-h3-image).
    The profile uses the INT8 image model and the 9B local prompt expander.
+   If the host's OOM manager kills ComfyUI while loading these models, test the
+   dedicated image backend with `--disable-pinned-memory`.
 2. Register `h3-image-profile.json` with the Provider. If images need a newer
    ComfyUI than video, use a dedicated Provider with its own state directory and
    the same GPU Broker and Provider token. Set `MEDIA_HUB_H3_IMAGE_PROVIDER_URL`
