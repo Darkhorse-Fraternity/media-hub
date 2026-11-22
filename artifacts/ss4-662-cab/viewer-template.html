@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SS4-662 司机室白模</title>
+<style>
+html,body{margin:0}main{font-family:var(--font-sans,system-ui);color:var(--foreground,#273743);width:100%}
+canvas{display:block;width:100%;height:440px;border-radius:var(--radius,10px);touch-action:none;cursor:grab}
+.tools{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}button{font:inherit;font-size:13px;cursor:pointer;border:1px solid var(--border,#aebac3);color:var(--foreground,#273743);background:var(--secondary,#eef2f4);border-radius:var(--radius,7px);padding:7px 10px}
+p{font-size:12px;line-height:1.6;color:var(--muted-foreground,#6a7a86);margin:8px 0}.error{padding:15px;color:var(--destructive,#b23d3d)}
+@media(max-width:480px){canvas{height:330px}}
+</style>
+</head>
+<body><main>
+<canvas id="scene" aria-label="可拖动旋转的 SS4-662 司机室三维白模"></canvas>
+<div class="tools"><button data-view="overview">整体</button><button data-view="reference">参考机位</button><button data-view="driver">司机视角</button><button data-view="plan">俯视</button><button id="shell">隐藏围护</button></div>
+<p>拖动旋转 · 滚轮缩放 · 64 个可编辑部件。尺寸依录像估计；后壁和顶盖未建。仪表与风扇为体积占位。</p>
+<div id="error" role="status"></div>
+</main>
+<script id="glb" type="application/octet-stream">__GLB_BASE64__</script>
+<script>
+(async () => {
+try {
+const c=document.getElementById('scene'),gl=c.getContext('webgl',{antialias:true,alpha:false,preserveDrawingBuffer:true});
+if(!gl)throw Error('当前浏览器未启用 WebGL。可以下载 GLB 使用三维软件打开。');
+if(!gl.getExtension('OES_element_index_uint'))throw Error('当前浏览器不支持模型索引类型。');
+const data=Uint8Array.from(atob(document.getElementById('glb').textContent.trim()),s=>s.charCodeAt(0)),dv=new DataView(data.buffer);
+const length=dv.getUint32(12,true),doc=JSON.parse(new TextDecoder().decode(data.subarray(20,20+length))),binOffset=28+length;
+function compile(type,text){const s=gl.createShader(type);gl.shaderSource(s,text);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
+const p=gl.createProgram();
+gl.attachShader(p,compile(gl.VERTEX_SHADER,`attribute vec3 aP;attribute vec3 aN;attribute vec2 aUV;uniform mat4 uM,uVP;varying vec3 n;varying vec2 uv;void main(){uv=aUV;mat3 m=mat3(uM);n=normalize(m[0]*aN.x/dot(m[0],m[0])+m[1]*aN.y/dot(m[1],m[1])+m[2]*aN.z/dot(m[2],m[2]));gl_Position=uVP*uM*vec4(aP,1.0);}`));
+gl.attachShader(p,compile(gl.FRAGMENT_SHADER,`precision mediump float;varying vec3 n;varying vec2 uv;uniform vec4 uColor;uniform sampler2D uTex;uniform float uUseTex;void main(){float lit=0.58+0.42*max(dot(normalize(n),normalize(vec3(-0.5,1.0,0.6))),0.0);vec3 color=uColor.rgb;if(uUseTex>0.5)color*=pow(texture2D(uTex,uv).rgb,vec3(2.2));gl_FragColor=vec4(pow(color*lit,vec3(0.454545)),uColor.a);}`));
+gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.useProgram(p);
+const loc=Object.fromEntries(['aP','aN','aUV','uM','uVP','uColor','uTex','uUseTex'].map(k=>[k,k[0]==='a'?gl.getAttribLocation(p,k):gl.getUniformLocation(p,k)]));
+function accessor(index){const a=doc.accessors[index],v=doc.bufferViews[a.bufferView],n={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type],types={5126:Float32Array,5125:Uint32Array,5123:Uint16Array,5121:Uint8Array};return {a,array:new types[a.componentType](data.buffer,binOffset+(v.byteOffset||0)+(a.byteOffset||0),a.count*n)};}
+function buffer(target,array){const b=gl.createBuffer();gl.bindBuffer(target,b);gl.bufferData(target,array,gl.STATIC_DRAW);return b;}
+const draws=[];
+const whiteTexture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,whiteTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+const textures=[];for(const t of doc.textures||[]){const image=doc.images[t.source],v=doc.bufferViews[image.bufferView],blob=new Blob([data.subarray(binOffset+(v.byteOffset||0),binOffset+(v.byteOffset||0)+v.byteLength)],{type:image.mimeType||'image/png'}),bitmap=await createImageBitmap(blob),texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,bitmap);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);textures.push(texture);bitmap.close();}gl.uniform1i(loc.uTex,0);
+for(const node of doc.nodes){if(node.mesh===undefined)continue;for(const primitive of doc.meshes[node.mesh].primitives){const pos=accessor(primitive.attributes.POSITION),normal=accessor(primitive.attributes.NORMAL),indices=accessor(primitive.indices),uv=primitive.attributes.TEXCOORD_0!==undefined?accessor(primitive.attributes.TEXCOORD_0).array:new Float32Array(pos.a.count*2),material=doc.materials[primitive.material].pbrMetallicRoughness;draws.push({name:node.name,matrix:node.matrix,pos:buffer(gl.ARRAY_BUFFER,pos.array),normal:buffer(gl.ARRAY_BUFFER,normal.array),uv:buffer(gl.ARRAY_BUFFER,uv),indices:buffer(gl.ELEMENT_ARRAY_BUFFER,indices.array),count:indices.a.count,indexType:indices.a.componentType,color:material.baseColorFactor,texture:material.baseColorTexture?textures[material.baseColorTexture.index]:null});}}
+const sub=(a,b)=>a.map((v,i)=>v-b[i]),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],norm=a=>{let n=Math.hypot(...a);return a.map(v=>v/n);};
+function look(eye,target){const z=norm(sub(eye,target)),x=norm(cross(cameraUp,z)),y=cross(z,x);return [x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,eye),-dot(y,eye),-dot(z,eye),1];}
+function perspective(fov,aspect){const f=1/Math.tan(fov*Math.PI/360),near=.025,far=80;return [f/aspect,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,2*far*near/(near-far),0];}
+function multiply(a,b){const out=Array(16).fill(0);for(let col=0;col<4;col++)for(let row=0;row<4;row++)for(let k=0;k<4;k++)out[col*4+row]+=a[k*4+row]*b[col*4+k];return out;}
+const presets={overview:{eye:[3.8,4.8,5.2],target:[0,1,-.25],fov:44},reference:{eye:[.5,2.6,1.95],target:[0,.95,-.65],fov:76},driver:{eye:[-.78,1.47,.38],target:[-.15,1.3,-1.35],fov:88},plan:{eye:[0,8,.02],target:[0,0,0],fov:30}};
+let cameraUp=[0,1,0];
+let target,azimuth,elevation,distance,fov,shell=true;
+function preset(id){const v=presets[id],d=sub(v.eye,v.target);cameraUp=v.up||[0,1,0];target=[...v.target];distance=Math.hypot(...d);azimuth=Math.atan2(d[0],d[2]);elevation=Math.asin(d[1]/distance);fov=v.fov;render();}
+function render(){const ratio=Math.min(devicePixelRatio||1,2),w=Math.round(c.clientWidth*ratio),h=Math.round(c.clientHeight*ratio);if(c.width!==w||c.height!==h){c.width=w;c.height=h;}gl.viewport(0,0,w,h);gl.clearColor(.46,.50,.53,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
+const eye=[target[0]+distance*Math.cos(elevation)*Math.sin(azimuth),target[1]+distance*Math.sin(elevation),target[2]+distance*Math.cos(elevation)*Math.cos(azimuth)];
+gl.uniformMatrix4fv(loc.uVP,false,new Float32Array(multiply(perspective(fov,w/h),look(eye,target))));
+for(const transparent of [false,true]){if(transparent){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);}else{gl.disable(gl.BLEND);gl.depthMask(true);}for(const d of draws){if((d.color[3]<1)!==transparent)continue;if(!shell&&/^(front-|left-sill|right-sill|left-header|right-header|left-rear-post|right-rear-post|left-window-post|right-door-post|left-glazing|right-glazing)/.test(d.name))continue;
+gl.bindBuffer(gl.ARRAY_BUFFER,d.pos);gl.enableVertexAttribArray(loc.aP);gl.vertexAttribPointer(loc.aP,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,d.normal);gl.enableVertexAttribArray(loc.aN);gl.vertexAttribPointer(loc.aN,3,gl.FLOAT,false,0,0);gl.bindBuffer(gl.ARRAY_BUFFER,d.uv);gl.enableVertexAttribArray(loc.aUV);gl.vertexAttribPointer(loc.aUV,2,gl.FLOAT,false,0,0);gl.uniform1f(loc.uUseTex,d.texture?1:0);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,d.texture||whiteTexture);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,d.indices);gl.uniformMatrix4fv(loc.uM,false,new Float32Array(d.matrix));gl.uniform4fv(loc.uColor,d.color);gl.drawElements(gl.TRIANGLES,d.count,d.indexType,0);}}
+gl.depthMask(true);
+}
+for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>preset(b.dataset.view);
+document.getElementById('shell').onclick=e=>{shell=!shell;e.target.textContent=shell?'隐藏围护':'显示围护';render();};
+let drag=null;c.onpointerdown=e=>{drag=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId);};c.onpointermove=e=>{if(!drag)return;azimuth-=(e.clientX-drag[0])*.008;elevation=Math.max(-1.4,Math.min(1.56,elevation+(e.clientY-drag[1])*.008));drag=[e.clientX,e.clientY];render();};c.onpointerup=c.onpointercancel=()=>{drag=null;};
+c.addEventListener('wheel',e=>{e.preventDefault();distance=Math.max(.4,Math.min(18,distance*Math.exp(e.deltaY*.001)));render();},{passive:false});
+new ResizeObserver(render).observe(c);preset('overview');
+}catch(e){document.getElementById('error').className='error';document.getElementById('error').textContent=e.message;}
+})();
+</script></body></html>

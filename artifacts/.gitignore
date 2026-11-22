@@ -1,0 +1,14 @@
+# Local SS4-662 footage, generated images, model exports, and render jobs.
+/ss4-662-archive/
+/ss4-662-driver/
+/ss4-662-library/
+/ss4-662-*.zip
+/ss4-662-cab*/*
+
+!/ss4-662-cab*/build.mjs
+!/ss4-662-cab*/model.mjs
+!/ss4-662-cab*/shot-518s.mjs
+!/ss4-662-cab/viewer-template.html
+!/ss4-662-cab-v3/calibration.mjs
+!/ss4-662-cab-v4/proportions.mjs
+!/ss4-662-cab-v11/yard.mjs
