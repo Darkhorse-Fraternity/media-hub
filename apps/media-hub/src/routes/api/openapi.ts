@@ -13,6 +13,10 @@ import {
 } from "@acme/validators";
 
 import { env } from "~/env";
+import {
+  imageBatchOpenApiPaths,
+  imageBatchOpenApiSchemas,
+} from "~/lib/image-batch-openapi";
 import { previsOpenApiPaths, previsOpenApiSchemas } from "~/lib/previs-openapi";
 import {
   previsRenderOpenApiPaths,
@@ -36,7 +40,7 @@ function openApiDocument(request: Request) {
     openapi: "3.1.0",
     info: {
       title: "Pumpkii Media Hub Agent API",
-      version: "1.12.0",
+      version: "1.13.0",
       description:
         "Bearer-token API for agents to optimize prompts, create and manage MiniMax H3 generation jobs, retrieve videos, and publish to configured platform accounts.",
     },
@@ -50,6 +54,7 @@ function openApiDocument(request: Request) {
         },
       },
       schemas: {
+        ...imageBatchOpenApiSchemas,
         ...previsOpenApiSchemas,
         ...previsRenderOpenApiSchemas,
         GenerationQueue: {
@@ -744,6 +749,7 @@ function openApiDocument(request: Request) {
           },
         },
       },
+      ...imageBatchOpenApiPaths(errorResponses),
       "/api/v1/image-assets": {
         get: {
           operationId: "listImageAssets",
@@ -1263,6 +1269,11 @@ function openApiDocument(request: Request) {
                       type: "string",
                       description:
                         "Optional canonical base64 file content. When present, Media Hub stores the file server-side and upload_url is null; useful when the signed storage URL is not reachable from the agent.",
+                    },
+                    register_image_asset: {
+                      type: "boolean",
+                      description:
+                        "With inline PNG content, return an owned image_asset_id and checksum for use as previs_asset_id in an image batch.",
                     },
                   },
                 },

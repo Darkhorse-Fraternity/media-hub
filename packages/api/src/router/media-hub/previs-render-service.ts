@@ -41,6 +41,7 @@ import { h3ReferenceFrameCount } from "./h3-reference-video";
 import { previsChecksum } from "./previs-document";
 
 type Database = typeof applicationDb;
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Reader = Pick<Database, "select">;
 const missing = () =>
   new TRPCError({ code: "NOT_FOUND", message: "白模资源不存在" });
@@ -705,45 +706,57 @@ export async function importPrevisImages(
           code: "BAD_REQUEST",
           message: "只能导入本批次的 PNG 产物",
         });
-      const [artifact] = await tx
-        .select()
-        .from(mediaPrevisArtifact)
-        .where(eq(mediaPrevisArtifact.id, id))
-        .for("update");
-      if (!artifact) throw missing();
-      if (artifact.imageAssetId) {
-        // Re-import restores the same asset if it was hidden from the library.
-        await tx
-          .update(mediaImageAsset)
-          .set({ deletedAt: null })
-          .where(
-            and(
-              eq(mediaImageAsset.id, artifact.imageAssetId),
-              eq(mediaImageAsset.ownerUserId, owner),
-            ),
-          );
-        assets.push({ artifactId: id, assetId: artifact.imageAssetId });
-        continue;
-      }
-      const assetId = crypto.randomUUID();
-      await tx.insert(mediaImageAsset).values({
-        id: assetId,
-        storageKey: artifact.storageKey,
-        filename: `白模-${owned.item.position + 1}.png`,
-        contentType: "image/png",
-        width: artifact.width,
-        height: artifact.height,
-        sizeBytes: artifact.sizeBytes,
-        checksum: artifact.checksum,
-        origin: "previs",
-        ownerUserId: owner,
-      });
-      await tx
-        .update(mediaPrevisArtifact)
-        .set({ imageAssetId: assetId })
-        .where(eq(mediaPrevisArtifact.id, id));
+      const assetId = await linkPrevisImageAsset(tx, owner, owned, true);
       assets.push({ artifactId: id, assetId });
     }
     return { assets };
   });
+}
+
+/** Reuse the rendered PNG in place. Batch inputs never publish it to the library. */
+export async function linkPrevisImageAsset(
+  tx: Transaction,
+  owner: string,
+  owned: Awaited<ReturnType<typeof ownedPrevisArtifact>>,
+  visible: boolean,
+) {
+  const [artifact] = await tx
+    .select()
+    .from(mediaPrevisArtifact)
+    .where(eq(mediaPrevisArtifact.id, owned.artifact.id))
+    .for("update");
+  if (!artifact) throw missing();
+  if (artifact.imageAssetId) {
+    if (visible) {
+      await tx
+        .update(mediaImageAsset)
+        .set({ deletedAt: null })
+        .where(
+          and(
+            eq(mediaImageAsset.id, artifact.imageAssetId),
+            eq(mediaImageAsset.ownerUserId, owner),
+          ),
+        );
+    }
+    return artifact.imageAssetId;
+  }
+  const assetId = crypto.randomUUID();
+  await tx.insert(mediaImageAsset).values({
+    id: assetId,
+    storageKey: artifact.storageKey,
+    filename: `白模-${owned.item.position + 1}.png`,
+    contentType: "image/png",
+    width: artifact.width,
+    height: artifact.height,
+    sizeBytes: artifact.sizeBytes,
+    checksum: artifact.checksum,
+    origin: "previs",
+    ownerUserId: owner,
+    deletedAt: visible ? null : new Date(),
+  });
+  await tx
+    .update(mediaPrevisArtifact)
+    .set({ imageAssetId: assetId })
+    .where(eq(mediaPrevisArtifact.id, artifact.id));
+  return assetId;
 }

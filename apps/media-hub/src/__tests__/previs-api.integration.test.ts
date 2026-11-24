@@ -13,6 +13,9 @@ import { migrate } from "@acme/db/migrate";
 import {
   mediaApiToken,
   mediaImageAsset,
+  mediaImageJob,
+  mediaImageJobInput,
+  mediaPrevisArtifact,
   mediaPrevisRender,
   mediaPrevisRenderAttempt,
   mediaPrevisRenderItem,
@@ -23,6 +26,18 @@ import {
 } from "@acme/db/schema";
 
 import { configureTestDockerHost } from "./helpers/postgres";
+
+const outputStorage = vi.hoisted(() => ({
+  get: vi.fn(),
+  put: vi.fn(),
+  remove: vi.fn(),
+}));
+vi.mock("@acme/storage", async (original) => ({
+  ...(await original<typeof import("@acme/storage")>()),
+  getMediaHubObjectResponse: outputStorage.get,
+  putMediaHubObject: outputStorage.put,
+  deleteMediaHubObject: outputStorage.remove,
+}));
 
 type Document =
   inferRouterOutputs<MediaHubAppRouter>["mediaHub"]["previs"]["create"];
@@ -1152,6 +1167,267 @@ describe("Crucible scene/version HTTP services with PostgreSQL", () => {
       "succeeded",
     ]);
     expect(items.items[0]!.artifact!.attemptId).toBe(current.attemptId);
+  });
+
+  it("hands independent seeded images off to the caller without publishing a template or output to the library", async () => {
+    const batchApi = await import("../lib/agent-image-batch");
+    const { original, render } = await renderFixture([7]);
+    await worker.runPrevisWorkerTick(database, {
+      render: () => Promise.resolve(output()),
+      put: vi.fn(() => Promise.resolve()),
+      remove: vi.fn(() => Promise.resolve()),
+    });
+    const artifact = (await renderItems(render.id)).items[0]!.artifact!;
+    const variation = {
+      camera_framing: "Match the wide downward view in the render reference",
+      seat_layout: "Right seat turned toward the aisle",
+      person_placement: "Seated in the left driver's seat",
+      body_build: "Stocky, with a wider torso and ordinary seated posture",
+      wardrobe: "Navy railway workwear",
+      interior_props: "An enamel kettle on the center floor plate",
+      outside_environment: "Tree-lined rail corridor",
+      lighting: "Soft overcast light",
+    };
+    const items = [
+      {
+        item_id: "ydc-raised-hand",
+        seed: 31,
+        prompt: "Raise left hand",
+        variation,
+      },
+      { item_id: "ydc-console", seed: 32, prompt: "Reach for console" },
+    ].map((item) => ({ ...item, previs_artifact_id: artifact.id }));
+    const body = { width: 64, height: 64, items };
+    const key = crypto.randomUUID();
+
+    expect(
+      (await batchApi.handleImageBatchCreate(request("POST", body))).status,
+    ).toBe(400);
+    expect(
+      (
+        await batchApi.handleImageBatchCreate(
+          request("POST", body, key, tokens.other),
+        )
+      ).status,
+    ).toBe(404);
+    const responses = await Promise.all(
+      [1, 2].map(() =>
+        batchApi.handleImageBatchCreate(request("POST", body, key)),
+      ),
+    );
+    expect(responses.map(({ status }) => status)).toEqual([202, 202]);
+    type Batch = Awaited<
+      ReturnType<(typeof import("@acme/api"))["getImageBatch"]>
+    >;
+    const batch = (await responses[0]!.json()) as Batch;
+    expect(await responses[1]!.json()).toEqual(batch);
+    expect(batch).toMatchObject({ status: "queued", counts: { queued: 2 } });
+    expect(batch.items.map(({ itemId, seed }) => [itemId, seed])).toEqual(
+      items.map((item) => [item.item_id, item.seed]),
+    );
+    expect(batch.items[0]?.variation).toEqual(variation);
+    const variedJob = await database.query.mediaImageJob.findFirst({
+      where: eq(mediaImageJob.id, batch.items[0]!.jobId),
+    });
+    expect(variedJob?.prompt).toMatch(/^Raise left hand\n/);
+    for (const instruction of Object.values(variation))
+      expect(variedJob?.prompt).toContain(instruction);
+    expect(batch.items[0]?.whiteModel).toMatchObject({
+      artifactId: artifact.id,
+      revisionId: original.revision.id,
+      frame: 7,
+      checksum: artifact.checksum,
+    });
+    expect(
+      (
+        await batchApi.handleImageBatchCreate(
+          request("POST", { ...body, width: 96 }, key),
+        )
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await batchApi.handleImageBatchGet(
+          request("GET", undefined, undefined, tokens.other),
+          batch.id,
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (await batchApi.handleImageBatchRelease(request("DELETE"), batch.id))
+        .status,
+    ).toBe(409);
+
+    const [seed] = await database
+      .select()
+      .from(mediaPrevisArtifact)
+      .where(eq(mediaPrevisArtifact.id, artifact.id));
+    const input = await database.query.mediaImageAsset.findFirst({
+      where: eq(mediaImageAsset.id, seed!.imageAssetId!),
+    });
+    expect(input).toMatchObject({
+      storageKey: artifact.storageKey,
+      deletedAt: expect.any(Date),
+    });
+    const [success, failure] = batch.items;
+    for (const item of batch.items) {
+      const refs = await database
+        .select()
+        .from(mediaImageJobInput)
+        .where(eq(mediaImageJobInput.jobId, item.jobId));
+      expect(refs).toMatchObject([{ assetId: input!.id, position: 0 }]);
+    }
+
+    const assetId = crypto.randomUUID();
+    const storageKey = `mock/${assetId}.png`;
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aHwAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const checksum = `sha256:${createHash("sha256").update(png).digest("hex")}`;
+    await database.transaction(async (tx) => {
+      await tx
+        .update(mediaImageJob)
+        .set({ status: "succeeded", modelVersion: "test-model" })
+        .where(eq(mediaImageJob.id, success!.jobId));
+      await tx
+        .update(mediaImageJob)
+        .set({ status: "failed", errorMessage: "Injected failure" })
+        .where(eq(mediaImageJob.id, failure!.jobId));
+      await tx.insert(mediaImageAsset).values({
+        id: assetId,
+        jobId: success!.jobId,
+        ownerUserId: owner,
+        origin: "generated",
+        width: 1,
+        height: 1,
+        filename: "result.png",
+        storageKey,
+        checksum,
+        contentType: "image/png",
+        sizeBytes: png.length,
+        deletedAt: new Date(),
+      });
+    });
+    const current = (await (
+      await batchApi.handleImageBatchGet(request("GET"), batch.id)
+    ).json()) as Batch;
+    expect(current).toMatchObject({
+      status: "partial",
+      counts: { succeeded: 1, failed: 1 },
+    });
+    expect(current.items[0]).toMatchObject({
+      modelVersion: "test-model",
+      image: { checksum },
+    });
+    expect(current.items[1]).toMatchObject({
+      status: "failed",
+      error: "Injected failure",
+      image: null,
+    });
+
+    outputStorage.get.mockResolvedValueOnce({
+      body: new Response(png).body,
+      contentLength: png.length,
+    });
+    expect(
+      (
+        await batchApi.handleImageBatchDownload(
+          request("GET", undefined, undefined, tokens.other),
+          batch.id,
+          assetId,
+        )
+      ).status,
+    ).toBe(404);
+    const image = await batchApi.handleImageBatchDownload(
+      request("GET"),
+      batch.id,
+      assetId,
+    );
+    expect(image.status).toBe(200);
+    expect(image.headers.get("Content-Type")).toBe("image/png");
+    expect(Buffer.from(await image.arrayBuffer())).toEqual(png);
+    expect(outputStorage.get).toHaveBeenCalledWith(storageKey);
+
+    outputStorage.remove.mockResolvedValueOnce(undefined);
+    expect(
+      (
+        await batchApi.handleImageBatchRelease(
+          request("DELETE", undefined, undefined, tokens.other),
+          batch.id,
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (await batchApi.handleImageBatchRelease(request("DELETE"), batch.id))
+        .status,
+    ).toBe(204);
+    expect(
+      (await batchApi.handleImageBatchRelease(request("DELETE"), batch.id))
+        .status,
+    ).toBe(204);
+    expect(outputStorage.remove.mock.calls).toEqual([[storageKey]]);
+    expect(
+      (
+        await batchApi.handleImageBatchDownload(
+          request("GET"),
+          batch.id,
+          assetId,
+        )
+      ).status,
+    ).toBe(404);
+    const finished = (await (
+      await batchApi.handleImageBatchGet(request("GET"), batch.id)
+    ).json()) as Batch;
+    expect(finished.releasedAt).toBeTruthy();
+    expect(finished.items[0]?.image).toMatchObject({
+      checksum,
+      downloadUrl: null,
+    });
+
+    const upload = await import("../routes/api/v1/uploads/presign");
+    const pngUpload = {
+      filename: "existing-white-model.png",
+      content_type: "image/png",
+      size_bytes: png.length,
+      content_base64: png.toString("base64"),
+      register_image_asset: true,
+    };
+    outputStorage.put.mockClear().mockResolvedValueOnce(undefined);
+    const registered = await upload.handlePost(request("POST", pngUpload));
+    expect(registered.status).toBe(201);
+    const registeredAsset = (await registered.json()) as {
+      image_asset_id: string;
+      checksum: string;
+    };
+    const uploadedId = registeredAsset.image_asset_id;
+    expect(registeredAsset.checksum).toBe(checksum);
+    const repeated = await upload.handlePost(request("POST", pngUpload));
+    expect(await repeated.json()).toMatchObject({ image_asset_id: uploadedId });
+    expect(outputStorage.put).toHaveBeenCalledTimes(1);
+    const uploaded = await batchApi.handleImageBatchCreate(
+      request(
+        "POST",
+        {
+          items: [
+            {
+              item_id: "v16",
+              previs_asset_id: uploadedId,
+              seed: 40,
+              prompt: "Use the original cab layout",
+            },
+          ],
+        },
+        crypto.randomUUID(),
+      ),
+    );
+    expect(uploaded.status).toBe(202);
+    const uploadedBatch = (await uploaded.json()) as Batch;
+    expect(uploadedBatch.items[0]?.whiteModel).toEqual({
+      source: "asset",
+      assetId: uploadedId,
+      checksum,
+    });
   });
 
   it("ignores late historical covers and restores cached thumbnails after rollback", async () => {

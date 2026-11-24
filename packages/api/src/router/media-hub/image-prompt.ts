@@ -1,3 +1,29 @@
+import type { MediaImageBatchItem } from "@acme/db/schema";
+
+export function imageBatchScenePrompt(
+  prompt: string,
+  variation: MediaImageBatchItem["variation"],
+): string {
+  if (!variation) return prompt;
+  const details = [
+    ["Camera framing", variation.camera_framing],
+    ["Seat layout", variation.seat_layout],
+    ["Person placement", variation.person_placement],
+    ["Body build", variation.body_build],
+    ["Wardrobe", variation.wardrobe],
+    ["Interior props", variation.interior_props],
+    ["View through the windows", variation.outside_environment],
+    ["Lighting", variation.lighting],
+  ].flatMap(([label, instruction]) =>
+    instruction ? [`${label}: ${instruction}`] : [],
+  );
+  return [
+    prompt,
+    "Use the first white-model reference to lock the camera framing and fixed structure. Apply the following scene variations while keeping the requested hand gesture, where present. Use any person reference for identity, following the requested build and clothing:",
+    ...details,
+  ].join("\n");
+}
+
 export function imageFramingPrompt(
   prompt: string,
   width: number,

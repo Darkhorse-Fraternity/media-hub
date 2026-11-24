@@ -14,6 +14,12 @@ export { fetchAndSaveStats } from "./router/media-hub/stats-fetcher";
 export { sendDailyReport } from "./router/media-hub/daily-report";
 export { authenticateMediaHubAgentToken } from "./router/media-hub/api-token";
 export {
+  createImageBatch,
+  getImageBatch,
+  getImageBatchAsset,
+  releaseImageBatch,
+} from "./router/media-hub/image-batch";
+export {
   cancelMediaGenerationJob,
   scheduleMediaGenerationJob,
 } from "./router/media-hub/generation";

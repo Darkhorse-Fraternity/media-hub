@@ -799,6 +799,62 @@ export const createMediaImageJobSchema = z.object({
   inputAssetIds: z.array(z.string().min(1)).max(4).default([]),
 });
 
+export const MEDIA_IMAGE_BATCH_MAX_ITEMS = 32;
+
+const imageBatchVariationInstruction = z
+  .string()
+  .trim()
+  .min(1)
+  .max(320)
+  .optional();
+export const mediaImageBatchVariationSchema = z
+  .strictObject({
+    camera_framing: imageBatchVariationInstruction,
+    seat_layout: imageBatchVariationInstruction,
+    person_placement: imageBatchVariationInstruction,
+    body_build: imageBatchVariationInstruction,
+    wardrobe: imageBatchVariationInstruction,
+    interior_props: imageBatchVariationInstruction,
+    outside_environment: imageBatchVariationInstruction,
+    lighting: imageBatchVariationInstruction,
+  })
+  .refine((variation) => Object.values(variation).some(Boolean), {
+    message: "Specify at least one scene variation",
+  });
+
+const mediaImageBatchItemFields = {
+  item_id: z.string().trim().min(1).max(128),
+  reference_asset_ids: z.array(z.string().min(1).max(128)).max(3).default([]),
+  prompt: createMediaImageJobSchema.shape.prompt,
+  negative_prompt: createMediaImageJobSchema.shape.negativePrompt,
+  seed: createMediaImageJobSchema.shape.seed.unwrap(),
+  variation: mediaImageBatchVariationSchema.optional(),
+};
+const mediaImageBatchItemSchema = z.union([
+  z.strictObject({
+    ...mediaImageBatchItemFields,
+    previs_artifact_id: z.uuid(),
+  }),
+  z.strictObject({ ...mediaImageBatchItemFields, previs_asset_id: z.uuid() }),
+]);
+
+export const createMediaImageBatchSchema = z
+  .strictObject({
+    width: createMediaImageJobSchema.shape.width,
+    height: createMediaImageJobSchema.shape.height,
+    items: z
+      .array(mediaImageBatchItemSchema)
+      .min(1)
+      .max(MEDIA_IMAGE_BATCH_MAX_ITEMS),
+  })
+  .refine(
+    ({ items }) =>
+      new Set(items.map((item) => item.item_id)).size === items.length,
+    { path: ["items"], message: "item_id must be unique within the batch" },
+  );
+
+export type CreateMediaImageBatch = z.infer<typeof createMediaImageBatchSchema>;
+
 export const mediaImageIdSchema = z.object({ id: z.string().min(1) });
 
 export const mediaImageListSchema = z.object({

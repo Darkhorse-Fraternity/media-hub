@@ -247,11 +247,13 @@ async function runImageJob(jobId: string): Promise<void> {
     }
     const finishedAt = new Date();
     await db.transaction(async (tx) => {
-      await tx
-        .insert(mediaImageAsset)
-        .values(
-          outputAssets.map((asset) => ({ ...asset, createdAt: finishedAt })),
-        );
+      await tx.insert(mediaImageAsset).values(
+        outputAssets.map((asset) => ({
+          ...asset,
+          createdAt: finishedAt,
+          deletedAt: job.purpose === "image-batch" ? finishedAt : null,
+        })),
+      );
       await tx
         .update(mediaImageJob)
         .set({

@@ -377,7 +377,7 @@ export const mediaImageJob = pgTable(
     }),
     /** 脚本文档内的稳定镜头 ID。 */
     scriptShotId: text("script_shot_id"),
-    /** general | script-first-frame */
+    /** general | script-first-frame | image-batch */
     purpose: text("purpose").notNull().default("general"),
     /** generate | edit */
     kind: text("kind").notNull().default("generate"),
@@ -412,6 +412,55 @@ export const mediaImageJob = pgTable(
     index("media_image_job_script_shot_idx").on(
       table.scriptId,
       table.scriptShotId,
+    ),
+  ],
+);
+
+export interface MediaImageBatchItem {
+  itemId: string;
+  jobId: string;
+  variation?: {
+    camera_framing?: string;
+    seat_layout?: string;
+    person_placement?: string;
+    body_build?: string;
+    wardrobe?: string;
+    interior_props?: string;
+    outside_environment?: string;
+    lighting?: string;
+  };
+  whiteModel:
+    | {
+        source: "previs";
+        artifactId: string;
+        sceneId: string;
+        revisionId: string;
+        viewId: string | null;
+        frame: number | null;
+        checksum: string;
+      }
+    | { source: "asset"; assetId: string; checksum: string };
+}
+
+/** An immutable ordered manifest. Each item reuses the regular image worker. */
+export const mediaImageBatch = pgTable(
+  "media_image_batch",
+  {
+    id: text("id").primaryKey(),
+    ownerUserId: text("owner_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    requestKey: text("request_key").notNull(),
+    requestChecksum: text("request_checksum").notNull(),
+    items: jsonb("items").$type<MediaImageBatchItem[]>().notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    releaseRequestedAt: timestamp("release_requested_at"),
+    releasedAt: timestamp("released_at"),
+  },
+  (table) => [
+    uniqueIndex("media_image_batch_owner_key_uidx").on(
+      table.ownerUserId,
+      table.requestKey,
     ),
   ],
 );

@@ -1,8 +1,7 @@
 import type { TRPCRouterRecord } from "@trpc/server";
 import { TRPCError } from "@trpc/server";
 
-import type { db as database } from "@acme/db/client";
-import { and, desc, eq, inArray, isNull } from "@acme/db";
+import { and, desc, eq, inArray, isNull, ne } from "@acme/db";
 import {
   mediaImageAsset,
   mediaImageJob,
@@ -16,7 +15,7 @@ import {
 } from "@acme/validators";
 
 import { protectedProcedure } from "../../trpc";
-import { canAccessMediaImageAsset } from "./image-access";
+import { requireOwnedImageAssets } from "./image-access";
 import {
   cancelMediaImageJob,
   getMediaImageProviderHealth,
@@ -27,55 +26,6 @@ import { queueMediaImageJob } from "./image-job-service";
 
 startMediaImageScheduler();
 
-function assertUniqueAssetIds(assetIds: string[]): string[] {
-  const unique = [...new Set(assetIds)];
-  if (unique.length !== assetIds.length) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message: "不能重复选择同一张图片",
-    });
-  }
-  return unique;
-}
-
-async function requireOwnedAssets(
-  db: typeof database,
-  ownerUserId: string,
-  assetIds: string[],
-) {
-  const uniqueIds = assertUniqueAssetIds(assetIds);
-  if (uniqueIds.length === 0) return [];
-  const assets = await db.query.mediaImageAsset.findMany({
-    where: and(
-      inArray(mediaImageAsset.id, uniqueIds),
-      eq(mediaImageAsset.ownerUserId, ownerUserId),
-      isNull(mediaImageAsset.deletedAt),
-    ),
-  });
-  if (assets.length !== uniqueIds.length) {
-    throw new TRPCError({ code: "NOT_FOUND", message: "图片素材不存在" });
-  }
-  if (
-    assets.some(
-      (asset) =>
-        !canAccessMediaImageAsset({
-          actorUserId: ownerUserId,
-          ownerUserId: asset.ownerUserId,
-        }),
-    )
-  ) {
-    throw new TRPCError({ code: "NOT_FOUND", message: "图片素材不存在" });
-  }
-  const byId = new Map(assets.map((asset) => [asset.id, asset]));
-  return uniqueIds.map((id) => {
-    const asset = byId.get(id);
-    if (!asset) {
-      throw new TRPCError({ code: "NOT_FOUND", message: "图片素材不存在" });
-    }
-    return asset;
-  });
-}
-
 export const mediaImageRouter = {
   providerHealth: protectedProcedure.query(() => getMediaImageProviderHealth()),
 
@@ -83,7 +33,7 @@ export const mediaImageRouter = {
     .input(createMediaImageJobSchema)
     .mutation(async ({ ctx, input }) => {
       startMediaImageScheduler();
-      const assets = await requireOwnedAssets(
+      const assets = await requireOwnedImageAssets(
         ctx.db,
         ctx.session.user.id,
         input.inputAssetIds,
@@ -101,7 +51,10 @@ export const mediaImageRouter = {
     .query(async ({ ctx, input }) => {
       const [jobs, assets] = await Promise.all([
         ctx.db.query.mediaImageJob.findMany({
-          where: eq(mediaImageJob.createdBy, ctx.session.user.id),
+          where: and(
+            eq(mediaImageJob.createdBy, ctx.session.user.id),
+            ne(mediaImageJob.purpose, "image-batch"),
+          ),
           orderBy: desc(mediaImageJob.createdAt),
           limit: input.limit,
         }),
@@ -145,7 +98,7 @@ export const mediaImageRouter = {
   prepareVideoInputs: protectedProcedure
     .input(prepareMediaImageVideoInputsSchema)
     .query(async ({ ctx, input }) => {
-      const assets = await requireOwnedAssets(
+      const assets = await requireOwnedImageAssets(
         ctx.db,
         ctx.session.user.id,
         input.assetIds,
@@ -180,6 +133,7 @@ export const mediaImageRouter = {
             eq(mediaImageJob.id, input.id),
             eq(mediaImageJob.createdBy, ctx.session.user.id),
             eq(mediaImageJob.status, "failed"),
+            ne(mediaImageJob.purpose, "image-batch"),
           ),
         )
         .returning({ id: mediaImageJob.id });
@@ -197,6 +151,7 @@ export const mediaImageRouter = {
         where: and(
           eq(mediaImageJob.id, input.id),
           eq(mediaImageJob.createdBy, ctx.session.user.id),
+          ne(mediaImageJob.purpose, "image-batch"),
         ),
       });
       if (!job) {
