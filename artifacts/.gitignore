@@ -12,3 +12,13 @@
 !/ss4-662-cab-v3/calibration.mjs
 !/ss4-662-cab-v4/proportions.mjs
 !/ss4-662-cab-v11/yard.mjs
+
+# Generated HXD2B GLB, scene JSON and renders.
+/hxd2b-0196-cab/output/
+/hxd2b-0196-cab/output-v[0-9]*/
+
+# HXD2B source imagery and generated library preview assets.
+/hxd2b-0196-library/01-reference/*.jpg
+/hxd2b-0196-library/01-reference/*.png
+/hxd2b-0196-library/02-white-model/v3/variants/
+/hxd2b-0196-library/05-standard-gestures/output/
