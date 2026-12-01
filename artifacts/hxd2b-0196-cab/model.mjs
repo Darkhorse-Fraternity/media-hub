@@ -354,26 +354,27 @@ export const seatLayout = {
   driver: { x: -.13, z: -.038, yaw: 0, backAngle: -.14 },
   assistant: { x: .956, z: .655, yaw: .09, backAngle: -.25 },
 };
-function seat(name, { x, z, yaw, backAngle }) {
+function seat(target, name, { x, z, yaw, backAngle }) {
   const pose = (dx, y, dz) => [x + dx * Math.cos(yaw) + dz * Math.sin(yaw), y, z - dx * Math.sin(yaw) + dz * Math.cos(yaw)];
   const rot = Y(yaw);
-  const cushion = (id, p, size, rotation) => part(`${name}-${id}`, "upholstery", p, size, "seat", rotation);
-  cyl(`${name}-floor-base`, pose(0, .052, 0), [.462, .104, .452], "metal");
-  cyl(`${name}-pedestal`, pose(0, .261, 0), [.161, .368, .161], "dark");
-  round(`${name}-seat-pan`, pose(0, .472, 0), [.520, .113, .510], "dark", rot);
-  cushion("cushion", pose(0, .542, -.008), [.504, .135, .490], rot);
+  const component = (id, shape, p, size, material, rotation) =>
+    inspectionPart(target, `${name}-${id}`, shape, p, size, material, rotation);
+  component("floor-base", "cylinder", pose(0, .052, 0), [.231, .104, .226], "metal");
+  component("pedestal", "cylinder", pose(0, .261, 0), [.0805, .368, .0805], "dark");
+  component("seat-pan", "rounded", pose(0, .472, 0), [.520, .113, .510], "dark", rot);
+  component("cushion", "upholstery", pose(0, .542, -.008), [.504, .135, .490], "seat", rot);
   for (const [side, s] of [["left", -1], ["right", 1]]) {
     const path = [pose(s * .220, .464, .135), pose(s * .277, .595, .166), pose(s * .275, .765, .180)];
-    tube(`${name}-arm-support-${side}`, path, .023, "dark");
-    cushion(`armrest-${side}`, pose(s * .279, .780, .065), [.081, .073, .312], rot);
+    inspectionTube(target, `${name}-arm-support-${side}`, path, .023, "dark");
+    component(`armrest-${side}`, "upholstery", pose(s * .279, .780, .065), [.081, .073, .312], "seat", rot);
   }
   const [a, , , b] = X(backAngle), [, c, , d] = rot;
   const back = [a * d, b * c, -a * c, b * d];
-  round(`${name}-back-shell`, pose(0, .87, .235), [.512, .663, .154], "dark", back);
-  cushion("back-pad", pose(0, .88, .173), [.486, .612, .154], back);
-  cushion("headrest", pose(0, 1.192, .267), [.414, .216, .157], back);
+  component("back-shell", "rounded", pose(0, .87, .235), [.512, .663, .154], "dark", back);
+  component("back-pad", "upholstery", pose(0, .88, .173), [.486, .612, .154], "seat", back);
+  component("headrest", "upholstery", pose(0, 1.192, .267), [.414, .216, .157], "seat", back);
 }
-for (const [name, placement] of Object.entries(seatLayout)) seat(name, placement);
+for (const [name, placement] of Object.entries(seatLayout)) seat({ nodes, geometries }, name, placement);
 
 // Perforated ceiling panels have an opaque backing, separate detectors and a dome.
 box("roof-shell", [0, 2.208, .181], [2.91, .069, 2.64], "shell");
@@ -1324,13 +1325,14 @@ function planeThrough(start, end, lowerPoint, target) {
 
 // The knee return is one folded sheet. Its fourth corner lies on the same
 // plane as both ends of the worktop edge and the bottom of the apron.
-const returnTop = apronV10.point(apronV10.width, 0);
-const returnKnee = [leftKneeEdge[0], apronTopV10, leftKneeEdge[1]];
-const kneeReturnV10 = planeThrough(returnTop, returnKnee, cabinetSeamR, recipeV10);
-const [returnBottomU, returnBottomV] = kneeReturnV10.local(cabinetSeamR);
-kneeReturnV10.plate("left-apron-knee-return", [
-  [0, 0], [kneeReturnV10.width, 0], [kneeReturnV10.width - .047, returnBottomV], [returnBottomU, returnBottomV],
-], "cabinet-apron");
+function addLeftKneeReturn(target, apron, kneeEdge, seam) {
+  const top = apron.point(apron.width, 0);
+  const knee = [kneeEdge[0], apronTopV10, kneeEdge[1]];
+  const profile = planeThrough(top, knee, seam, target);
+  const [u, v] = profile.local(seam);
+  profile.plate("left-apron-knee-return", [[0, 0], [profile.width, 0], [profile.width - .047, v], [u, v]], "cabinet-apron");
+}
+addLeftKneeReturn(recipeV10, apronV10, leftKneeEdge, cabinetSeamR);
 
 // Fold only at the outer edge of the pillar. The broad face stays planar
 // across its full height, including the cutback where it meets the side wall.
@@ -1362,29 +1364,30 @@ inspectionPanel(recipeV10, "right-console-side-cheek",
 const rightApronHeight = .249;
 const rightApronRake = .35;
 const rightApronBottom = ([x, z]) => [x, apronTopV10 - rightApronHeight, z + rightApronHeight * rightApronRake];
-for (let i = 0; i + 1 < rightEdgeV7.length; i++) {
-  const from = rightEdgeV7[i], to = rightEdgeV7[i + 1];
-  const topFrom = [from[0], apronTopV10, from[1]], topTo = [to[0], apronTopV10, to[1]];
-  const bottomFrom = rightApronBottom(from), bottomTo = rightApronBottom(to);
-  const rightFace = planeThrough(topFrom, topTo, bottomFrom, recipeV10);
-  rightFace.plate(`right-cabinet-apron-${i}`, [
-    [0, 0], [rightFace.width, 0], rightFace.local(bottomTo).slice(0, 2), rightFace.local(bottomFrom).slice(0, 2),
-  ], "cabinet-apron", 0, .026);
-  if (i === rightEdgeV7.length - 2) {
-    rightFace.plate("right-apron-service-door", roundedRect(.032, -.228, rightFace.width - .028, -.025, .012),
-      "apron-access-door", .005, .009);
-    rightFace.plate("right-apron-service-lock", circle(.084, -.121, .011, 12), "dark", .011, .009);
+function addRightCabinet(target, edge) {
+  for (let i = 0; i + 1 < edge.length; i++) {
+    const from = edge[i], to = edge[i + 1];
+    const topFrom = [from[0], apronTopV10, from[1]], topTo = [to[0], apronTopV10, to[1]];
+    const bottomFrom = rightApronBottom(from), bottomTo = rightApronBottom(to);
+    const rightFace = planeThrough(topFrom, topTo, bottomFrom, target);
+    rightFace.plate(`right-cabinet-apron-${i}`, [
+      [0, 0], [rightFace.width, 0], rightFace.local(bottomTo).slice(0, 2), rightFace.local(bottomFrom).slice(0, 2),
+    ], "cabinet-apron", 0, .026);
+    if (i === edge.length - 2) {
+      rightFace.plate("right-apron-service-door", roundedRect(.032, -.228, rightFace.width - .028, -.025, .012),
+        "apron-access-door", .005, .009);
+      rightFace.plate("right-apron-service-lock", circle(.084, -.121, .011, 12), "dark", .011, .009);
+    }
   }
+  const lowerLeft = rightApronBottom(edge[2]);
+  const lowerRight = rightApronBottom(edge.at(-1));
+  const lower = apronPlane([lowerLeft[0], lowerLeft[2]], [lowerRight[0], lowerRight[2]], lowerLeft[1] - .004, .045, target);
+  lower.plate("right-under-desk-cabinet", rect(.008, -.740, lower.width, 0), "cabinet-apron", 0, .52);
+  lower.plate("right-lower-service-door", roundedRect(.099, -.413, lower.width - .052, -.047, .012),
+    "apron-access-door", .004, .010);
+  lower.plate("right-lower-handle", circle(lower.width - .122, -.113, .011, 12), "dark", .010, .009);
 }
-const rightLowerL = rightApronBottom(rightEdgeV7[2]);
-const rightLowerR = rightApronBottom(rightEdgeV7.at(-1));
-const rightLowerCabinet = apronPlane([rightLowerL[0], rightLowerL[2]], [rightLowerR[0], rightLowerR[2]],
-  rightLowerL[1] - .004, .045, recipeV10);
-rightLowerCabinet.plate("right-under-desk-cabinet", rect(.008, -.740, rightLowerCabinet.width, 0),
-  "cabinet-apron", 0, .52);
-rightLowerCabinet.plate("right-lower-service-door", roundedRect(.099, -.413, rightLowerCabinet.width - .052, -.047, .012),
-  "apron-access-door", .004, .010);
-rightLowerCabinet.plate("right-lower-handle", circle(rightLowerCabinet.width - .122, -.113, .011, 12), "dark", .010, .009);
+addRightCabinet(recipeV10, rightEdgeV7);
 
 // Tie the visible cabinets back to the front bulkhead under the worktop.
 // The central knee space stays open between the two cases.
@@ -1997,6 +2000,80 @@ closureV16.plate("right-console-side-closure", toFaceOutline(closureV16,
 inspectionTube(recipeV16, "right-console-cheek-foot-seam",
   [rightCheekInnerFoot, rightCheekOuterFoot, rightClosureFoot].map(([x, , z]) => [x, worktopHeight + .0015, z]),
   .0025, "desk-edge");
+
+export const seatLayoutV17 = {
+  driver: seatLayout.driver,
+  assistant: { ...seatLayout.driver, x: .54 },
+};
+
+// The worktop has a straight front on each side of the short knee recess.
+// Keep the outer edges on one datum, and leave the footwell open below the apron.
+const straightEdgeZ = -.294;
+const kneeEdgeZ = -.435;
+const leftEdgeV17 = [[leftWallEdgeV10[0], straightEdgeZ], [leftShoulderV10[0], straightEdgeZ],
+  [leftKneeEdge[0], kneeEdgeZ]];
+const rightEdgeV17 = [[rightKneeEdge[0], kneeEdgeZ], [.38, straightEdgeZ], [.79, straightEdgeZ],
+  [1.12, straightEdgeZ], [1.38, straightEdgeZ]];
+const worktopV17 = [...deskV10.slice(0, 2), ...rightEdgeV17.toReversed(), ...leftEdgeV17.toReversed()];
+const rebuiltV17 = /^(?:assistant-|left-apron-knee-return$|right-(?:cabinet-apron-|apron-service-|under-desk-cabinet$|lower-service-door$|lower-handle$))/;
+const v16Parts = new Map(recipeV16.nodes.map((node) => [node.geometry, node.id]));
+
+export const recipeV17 = {
+  ...recipeV16,
+  nodes: [],
+  geometries: [],
+};
+const leftApronV17 = apronPlane(leftEdgeV17[0], leftEdgeV17[1], apronTopV10, -.430, recipeV17);
+const leftSeamL = leftApronV17.point(skirtLeftV10, -apronDepthV10);
+const leftSeamR = leftApronV17.point(skirtRightV10, -apronDepthV10);
+const leftLowerV17 = apronPlane([leftSeamL[0], leftSeamL[2]], [leftSeamR[0], leftSeamR[2]],
+  leftSeamL[1] - .003, .042, recipeV17);
+const rightCabinetInnerX = rightEdgeV17[2][0];
+
+for (const geometry of recipeV16.geometries) {
+  const id = v16Parts.get(geometry.id);
+  if (id && geometry.id === `${id}-form` && rebuiltV17.test(id)) continue;
+  if (id === "desk-with-knee-recess" || id === "desk-edge") {
+    recipeV17.geometries.push({ ...geometry, contour: worktopV17 });
+  } else if (id === "left-handset-cord") {
+    const path = geometry.path.map((point) => leftApronV17.point(...apronV10.local(point)));
+    recipeV17.geometries.push({ ...geometry, path });
+  } else if (id === "left-slanted-cabinet-apron") {
+    const contour = geometry.contour.map(([u, v]) => [v === 0 && u > 0 ? leftApronV17.width : u, v]);
+    recipeV17.geometries.push({ ...geometry, contour });
+  } else if (id === "right-cabinet-case") {
+    recipeV17.geometries.push({ ...geometry, depth: 1.383 - rightCabinetInnerX });
+  } else {
+    recipeV17.geometries.push(geometry);
+  }
+}
+for (const node of recipeV16.nodes) {
+  if (rebuiltV17.test(node.id)) continue;
+  if (upperLeftApron.test(node.id) && node.id !== "left-handset-cord") {
+    recipeV17.nodes.push(transferFaceNode(node, apronV10, leftApronV17));
+  } else if (lowerLeftApron.test(node.id)) {
+    recipeV17.nodes.push(transferFaceNode(node, lowerCabinetV10, leftLowerV17));
+  } else if (node.id === "right-cabinet-case") {
+    recipeV17.nodes.push({ ...node, translation: [rightCabinetInnerX, 0, 0] });
+  } else {
+    recipeV17.nodes.push(node);
+  }
+}
+addLeftKneeReturn(recipeV17, leftApronV17, leftEdgeV17.at(-1), leftSeamR);
+addRightCabinet(recipeV17, rightEdgeV17);
+seat(recipeV17, "assistant", seatLayoutV17.assistant);
+
+const seatRowZ = seatLayoutV17.driver.z + .120;
+export const seatLayoutV18 = {
+  driver: { ...seatLayoutV17.driver, x: -.26, z: seatRowZ },
+  assistant: { ...seatLayoutV17.assistant, z: seatRowZ },
+};
+export const recipeV18 = {
+  ...recipeV17,
+  nodes: recipeV17.nodes.filter(({ id }) => !/^(?:driver|assistant)-/.test(id)),
+  geometries: recipeV17.geometries.filter(({ id }) => !/^(?:driver|assistant)-arm-support-/.test(id)),
+};
+for (const [name, placement] of Object.entries(seatLayoutV18)) seat(recipeV18, name, placement);
 
 export const dimensions = {
   source: "Estimates based on supplied photographs and video",

@@ -9,41 +9,50 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { buildScene, gestureVersion, poses } from "./model.mjs";
+import { buildScene, buildSeatedCrewScene, gestureVersion, poses, seatedCrewCabVersion } from "./model.mjs";
 
 const { values } = parseArgs({ options: {
   output: { type: "string", default: "output" },
   code: { type: "string", multiple: true },
   view: { type: "string", multiple: true },
   position: { type: "string", default: "standard" },
+  "seated-crew": { type: "boolean" },
   "recipes-only": { type: "boolean" },
   resume: { type: "boolean" },
 } });
 const here = dirname(fileURLToPath(import.meta.url));
-const output = values.output === "output" ? join(here, "output", `v${gestureVersion}`, values.position) : resolve(values.output);
-const selected = values.code ? poses.filter((pose) => values.code.includes(pose.code)) : poses;
-if (values.code && selected.length !== new Set(values.code).size) throw new Error("Unknown gesture code");
+const crew = values["seated-crew"];
+if (crew && values.position !== "standard") throw new Error("Seated crew uses the cab's default seat positions");
+const sourceVersion = crew ? `cab-${seatedCrewCabVersion}-crew` : `v${gestureVersion}`;
+const output = values.output === "output" ? join(here, "output", sourceVersion, values.position) : resolve(values.output);
+const eligible = crew ? poses.filter(({ posture }) => posture === "sit") : poses;
+const selected = values.code ? eligible.filter((pose) => values.code.includes(pose.code)) : eligible;
+if (values.code && selected.length !== new Set(values.code).size) throw new Error("Unknown or unsupported gesture code");
 const selections = selected.map((pose) => {
+  if (crew) {
+    const full = buildSeatedCrewScene(pose);
+    return { pose, source: full, full, reusable: false };
+  }
   const lite = buildScene(pose, { position: values.position });
   const full = buildScene(pose, { detail: "full", position: values.position });
   const { title, description, group_id, recipe, views } = lite;
-  return { pose, lite: { title, description, group_id, recipe, views }, full, reusable: false };
+  return { pose, source: { title, description, group_id, recipe, views }, full, reusable: false };
 });
 await mkdir(output, { recursive: true });
 const stringify = (value) => JSON.stringify(value, null, 2) + "\n";
 const save = (path, value) => writeFile(path, stringify(value));
 for (const selection of selections) {
   const directory = join(output, selection.pose.code);
-  const payload = join(directory, "workbench.json");
+  const payload = join(directory, crew ? "scene.json" : "workbench.json");
   await mkdir(directory, { recursive: true });
   if (values.resume) {
     const previous = await readFile(payload, "utf8").catch((error) => {
       if (error.code !== "ENOENT") throw error;
       return null;
     });
-    selection.reusable = previous === stringify(selection.lite);
+    selection.reusable = previous === stringify(selection.source);
   }
-  await save(payload, selection.lite);
+  await save(payload, selection.source);
 }
 if (values["recipes-only"]) process.exit(0);
 
@@ -112,7 +121,8 @@ try {
       }) : null;
       const valid = (bytes) => bytes?.length > 24 && bytes.readUInt32BE(16) === settings.width && bytes.readUInt32BE(20) === settings.height;
       const checksumFor = (bytes) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-      const record = (checksum) => ({ code: pose.code, view: view.id, file, checksum, camera: view.camera, driverOrigin: full.driverOrigin });
+      const record = (checksum) => ({ code: pose.code, view: view.id, file, checksum, camera: view.camera,
+        driverOrigin: full.driverOrigin, ...(crew && { assistantOrigin: full.assistantOrigin }) });
       if (valid(previous)) {
         rendered.push(record(checksumFor(previous)));
         console.log(`${pose.code} ${view.id} reused`);
@@ -143,6 +153,7 @@ try {
     }
   }
   await save(join(output, "render-manifest.json"), { engineVersion, gestureVersion, position: values.position,
+    ...(crew && { cabVersion: seatedCrewCabVersion }),
     width: settings.width, height: settings.height, items: rendered });
 } finally {
   child.stdin.end();

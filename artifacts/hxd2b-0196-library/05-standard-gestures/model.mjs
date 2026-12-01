@@ -1,7 +1,8 @@
-import { recipe as cab, seatLayout } from "../../hxd2b-0196-cab/model.mjs";
+import { recipe as cab, recipeV18, seatLayout, seatLayoutV18 } from "../../hxd2b-0196-cab/model.mjs";
 
 export const groupId = "ad8e900c-95c9-4323-bdae-7ca381d75740";
 export const gestureVersion = 3;
+export const seatedCrewCabVersion = "v18";
 
 // Metres, Y up, -Z to the windshield. Console and seat landmarks come from v3.
 const zeroLamp = [-1.27, 1.57, -1.16];
@@ -88,11 +89,10 @@ const personMaterials = [
   { id: "hair", color: [.26, .25, .23], roughness: .93 },
 ];
 
-function buildDriver(pose, position, detailed) {
+function buildDriver(pose, position, detailed, seat = seatLayout.driver) {
   const seated = pose.posture === "sit";
   const assistant = pose.role === "学习司机";
   const alternate = position === "alternate";
-  const seat = seatLayout.driver;
   const origin = seated ? [seat.x + (alternate ? .055 : 0), 0, seat.z - (alternate ? .115 : .08)]
     : assistant ? [alternate ? .45 : .56, 0, alternate ? .64 : .42]
       : [alternate ? -.67 : -.59, 0, alternate ? -.12 : -.06];
@@ -282,5 +282,32 @@ export function buildScene(pose, { detail = "workbench", position = "standard" }
     views: driver.views,
     driverOrigin: driver.origin,
     handCenter: driver.handCenter,
+  };
+}
+
+export function buildSeatedCrewScene(pose) {
+  if (pose.posture !== "sit") throw new Error(`${pose.code} requires a standing driver`);
+  const driver = buildDriver(pose, "standard", true, seatLayoutV18.driver);
+  const assistant = buildDriver(pose, "standard", true, seatLayoutV18.assistant);
+  const assistantNodes = assistant.nodes.map((node) => ({
+    ...node,
+    id: `assistant-${node.id}`,
+    material: node.material === "clothing" ? "assistant-clothing" : node.material,
+  }));
+  const centerX = (seatLayoutV18.driver.x + seatLayoutV18.assistant.x) / 2;
+  const camera = { eye: [centerX, 1.98, 1.40], target: [centerX, 1.13, -.54], fov: 63, far: 160 };
+  return {
+    title: `HXD2B 0196 I · 双人 ${pose.code} ${pose.label}`,
+    description: `HXD2B 0196 I 端 ${seatedCrewCabVersion} 布局。两位司机并排坐在默认座位上，同时做${pose.label}。`,
+    recipe: {
+      ...recipeV18,
+      nodes: [...recipeV18.nodes, ...driver.nodes, ...assistantNodes],
+      materials: [...recipeV18.materials, ...personMaterials,
+        { id: "assistant-clothing", color: [.29, .34, .40], roughness: .9 }],
+      camera,
+    },
+    views: [{ id: "crew-rear", label: "双人手势 · 后上方", camera }],
+    driverOrigin: driver.origin,
+    assistantOrigin: assistant.origin,
   };
 }

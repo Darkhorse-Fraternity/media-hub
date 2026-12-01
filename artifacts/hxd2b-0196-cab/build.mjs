@@ -8,20 +8,22 @@ import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { dimensions, photoRightConsoleV15, photoViews, photoViewsV13, recipe as recipeV3, recipeV4, recipeV5, recipeV6, recipeV7, recipeV8, recipeV9, recipeV10, recipeV11, recipeV12, recipeV13, recipeV14, recipeV15, recipeV16, seatLayout, views, viewsV14 } from "./model.mjs";
+import { dimensions, photoRightConsoleV15, photoViews, photoViewsV13, recipe as recipeV3, recipeV4, recipeV5, recipeV6, recipeV7, recipeV8, recipeV9, recipeV10, recipeV11, recipeV12, recipeV13, recipeV14, recipeV15, recipeV16, recipeV17, recipeV18, seatLayout, seatLayoutV17, seatLayoutV18, views, viewsV14 } from "./model.mjs";
 
 const project = dirname(fileURLToPath(import.meta.url));
 const positional = process.argv.slice(2);
-const versions = { v3: recipeV3, v4: recipeV4, v5: recipeV5, v6: recipeV6, v7: recipeV7, v8: recipeV8, v9: recipeV9, v10: recipeV10, v11: recipeV11, v12: recipeV12, v13: recipeV13, v14: recipeV14, v15: recipeV15, v16: recipeV16 };
-const version = positional[0]?.startsWith("--") ? positional.shift().slice(2) : "v16";
+const versions = { v3: recipeV3, v4: recipeV4, v5: recipeV5, v6: recipeV6, v7: recipeV7, v8: recipeV8, v9: recipeV9, v10: recipeV10, v11: recipeV11, v12: recipeV12, v13: recipeV13, v14: recipeV14, v15: recipeV15, v16: recipeV16, v17: recipeV17, v18: recipeV18 };
+const version = positional[0]?.startsWith("--") ? positional.shift().slice(2) : "v18";
 if (!Object.hasOwn(versions, version)) throw new Error(`Unknown cab version: ${version}`);
 const recipe = versions[version];
+const layout = { v17: seatLayoutV17, v18: seatLayoutV18 }[version] ?? seatLayout;
 const modelFilename = `hxd2b-0196-cab-${version}.glb`;
 const output = resolve(positional[0] ?? join(project, `output-${version}`));
 const select = new Set(positional.slice(1));
-const comparisonViews = ["v13", "v14", "v15", "v16"].includes(version) ? photoViewsV13 : photoViews;
-const extraViews = ["v15", "v16"].includes(version) ? [photoRightConsoleV15] : [];
-const allViews = [...comparisonViews, ...extraViews, ...(["v14", "v15", "v16"].includes(version) ? viewsV14 : views)];
+const versionNumber = Number(version.slice(1));
+const comparisonViews = versionNumber >= 13 ? photoViewsV13 : photoViews;
+const extraViews = versionNumber >= 15 ? [photoRightConsoleV15] : [];
+const allViews = [...comparisonViews, ...extraViews, ...(versionNumber >= 14 ? viewsV14 : views)];
 const versionViews = ["v3", "v4", "v5"].includes(version) ? views : allViews;
 const selected = select.size ? allViews.filter((view) => select.has(view.id)) : versionViews;
 if (select.size && selected.length !== select.size) throw new Error("Unknown camera view");
@@ -123,7 +125,8 @@ try {
   await mkdir(output, { recursive: true });
   await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "hxd2b-0196-builder", version: "1.0.0" } });
   child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
-  await saveJson("scene-source.json", { engineVersion, title: `HXD2B 0196 I端司机室 ${version}`, dimensions, seatLayout, views: sourceViews, recipe });
+  await saveJson("scene-source.json", { engineVersion, title: `HXD2B 0196 I端司机室 ${version}`, dimensions,
+    seatLayout: layout, views: sourceViews, recipe });
   const interior = recipe.nodes.filter(({ id }) => !id.startsWith("yard-"));
   // The cab export excludes the external perspective guides.
   if (!select.size) {

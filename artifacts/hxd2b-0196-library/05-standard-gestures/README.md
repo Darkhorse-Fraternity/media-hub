@@ -1,6 +1,6 @@
 # 05 行车标准手势
 
-本目录的构建脚本、线上手势场景和历史渲染使用 [HXD2B 0196 I 端白模 v3](../02-white-model/v3/README.md)。[当前本地司机室白模 v16](../02-white-model/README.md) 有单独的构建入口。手势按《行车标准动作的分类20241112.csv》中的 `xcbzdz` 编码归档，每个编码对应一个可编辑场景，包含司机室、座位、司机和手指姿态。
+线上手势场景和历史渲染使用 [HXD2B 0196 I 端白模 v3](../02-white-model/v3/README.md)。双人坐姿构建使用[当前本地司机室白模 v18](../02-white-model/README.md)。手势按《行车标准动作的分类20241112.csv》中的 `xcbzdz` 编码归档，每个编码对应一个可编辑场景，包含司机室、座位、司机和手指姿态。
 
 Megafeis 白模工作台分组为 **行车标准手势**，`group_id` 为 `ad8e900c-95c9-4323-bdae-7ca381d75740`。用动作编码搜索场景并选择机位。[白模工作台](https://media-hub.test-xm.pumpkii.click:8880/previs) · [场景与版本 ID](output/v3/standard/published-scenes.json)
 
@@ -27,6 +27,8 @@ Megafeis 白模工作台分组为 **行车标准手势**，`group_id` 为 `ad8e9
 
 ## 机位和换位测试
 
+双人坐姿样图使用模型自带的两把座椅。两位司机并排朝前，各自在座位上做同一个指定手势。构建结果记录两位司机的落位坐标，供校对人物和动作。
+
 | 视图 ID | 用途 |
 | --- | --- |
 | `rear-left` | 从左后上方拍，保留前窗、控制台和双座布局 |
@@ -36,6 +38,14 @@ Megafeis 白模工作台分组为 **行车标准手势**，`group_id` 为 `ad8e9
 线上可编辑场景受 64 节点限制，用轻量驾驶室。测试图使用完整 v3 细节和同一套姿态坐标，分辨率为 1344 × 768。换位样例包含学习司机在右侧过道前后的站位，以及操纵司机坐在主座时的轻微前移和偏身。
 
 ## 渲染和 YDC 引用
+
+双人坐姿双指指向试摆会在 `output/cab-v18-crew/standard/xcbzdz02/` 生成可编辑场景和后上方渲染图。
+
+```sh
+node artifacts/hxd2b-0196-library/05-standard-gestures/build.mjs --seated-crew --code xcbzdz02
+```
+
+历史手势场景的构建命令如下。
 
 ```sh
 node artifacts/hxd2b-0196-library/05-standard-gestures/build.mjs
