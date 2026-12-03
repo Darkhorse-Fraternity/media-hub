@@ -8,19 +8,29 @@ import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { dimensions, photoRightConsoleV15, photoViews, photoViewsV13, recipe as recipeV3, recipeV4, recipeV5, recipeV6, recipeV7, recipeV8, recipeV9, recipeV10, recipeV11, recipeV12, recipeV13, recipeV14, recipeV15, recipeV16, recipeV17, recipeV18, seatLayout, seatLayoutV17, seatLayoutV18, views, viewsV14 } from "./model.mjs";
+import {
+  dimensions, photoRightConsoleV15, photoViews, photoViewsV13, recipe as recipeV3,
+  recipeV4, recipeV5, recipeV6, recipeV7, recipeV8, recipeV9, recipeV10, recipeV11, recipeV12,
+  recipeV13, recipeV14, recipeV15, recipeV16, recipeV17, recipeV18, recipeV19, recipeV20, recipeV21, recipeV22,
+  seatLayout, seatLayoutV17, seatLayoutV18, views, viewsV14,
+} from "./model.mjs";
 
 const project = dirname(fileURLToPath(import.meta.url));
 const positional = process.argv.slice(2);
-const versions = { v3: recipeV3, v4: recipeV4, v5: recipeV5, v6: recipeV6, v7: recipeV7, v8: recipeV8, v9: recipeV9, v10: recipeV10, v11: recipeV11, v12: recipeV12, v13: recipeV13, v14: recipeV14, v15: recipeV15, v16: recipeV16, v17: recipeV17, v18: recipeV18 };
-const version = positional[0]?.startsWith("--") ? positional.shift().slice(2) : "v18";
+const versions = {
+  v3: recipeV3, v4: recipeV4, v5: recipeV5, v6: recipeV6, v7: recipeV7, v8: recipeV8,
+  v9: recipeV9, v10: recipeV10, v11: recipeV11, v12: recipeV12, v13: recipeV13, v14: recipeV14,
+  v15: recipeV15, v16: recipeV16, v17: recipeV17, v18: recipeV18,
+  v19: recipeV19, v20: recipeV20, v21: recipeV21, v22: recipeV22,
+};
+const version = positional[0]?.startsWith("--") ? positional.shift().slice(2) : "v22";
 if (!Object.hasOwn(versions, version)) throw new Error(`Unknown cab version: ${version}`);
 const recipe = versions[version];
-const layout = { v17: seatLayoutV17, v18: seatLayoutV18 }[version] ?? seatLayout;
+const versionNumber = Number(version.slice(1));
+const layout = versionNumber >= 18 ? seatLayoutV18 : (versionNumber === 17 ? seatLayoutV17 : seatLayout);
 const modelFilename = `hxd2b-0196-cab-${version}.glb`;
 const output = resolve(positional[0] ?? join(project, `output-${version}`));
 const select = new Set(positional.slice(1));
-const versionNumber = Number(version.slice(1));
 const comparisonViews = versionNumber >= 13 ? photoViewsV13 : photoViews;
 const extraViews = versionNumber >= 15 ? [photoRightConsoleV15] : [];
 const allViews = [...comparisonViews, ...extraViews, ...(versionNumber >= 14 ? viewsV14 : views)];

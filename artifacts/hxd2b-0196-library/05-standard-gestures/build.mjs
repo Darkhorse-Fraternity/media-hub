@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -7,30 +7,36 @@ import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
+import { parseArgs, promisify } from "node:util";
 
-import { buildScene, buildSeatedCrewScene, gestureVersion, poses, seatedCrewCabVersion } from "./model.mjs";
+import { gestureMaskRecipe, projectGestureHands } from "./hand-guides.mjs";
+import { buildScene, buildSeatedCrewScene, gestureVersion, poses, seatedCrewCabVersion, seatedCrewGestureVersion } from "./model.mjs";
 
 const { values } = parseArgs({ options: {
   output: { type: "string", default: "output" },
   code: { type: "string", multiple: true },
   view: { type: "string", multiple: true },
   position: { type: "string", default: "standard" },
+  "point-stage": { type: "string", default: "standard" },
   "seated-crew": { type: "boolean" },
   "recipes-only": { type: "boolean" },
   resume: { type: "boolean" },
 } });
 const here = dirname(fileURLToPath(import.meta.url));
 const crew = values["seated-crew"];
+const pointStage = values["point-stage"];
 if (crew && values.position !== "standard") throw new Error("Seated crew uses the cab's default seat positions");
-const sourceVersion = crew ? `cab-${seatedCrewCabVersion}-crew` : `v${gestureVersion}`;
-const output = values.output === "output" ? join(here, "output", sourceVersion, values.position) : resolve(values.output);
+if (pointStage !== "standard" && (!crew || values.code?.length !== 1 || values.code[0] !== "xcbzdz02")) {
+  throw new Error("A point stage requires --seated-crew --code xcbzdz02");
+}
+const sourceVersion = crew ? `cab-${seatedCrewCabVersion}-crew-v${seatedCrewGestureVersion}` : `v${gestureVersion}`;
+const output = values.output === "output" ? join(here, "output", sourceVersion, crew ? pointStage : values.position) : resolve(values.output);
 const eligible = crew ? poses.filter(({ posture }) => posture === "sit") : poses;
 const selected = values.code ? eligible.filter((pose) => values.code.includes(pose.code)) : eligible;
 if (values.code && selected.length !== new Set(values.code).size) throw new Error("Unknown or unsupported gesture code");
 const selections = selected.map((pose) => {
   if (crew) {
-    const full = buildSeatedCrewScene(pose);
+    const full = buildSeatedCrewScene(pose, { pointStage });
     return { pose, source: full, full, reusable: false };
   }
   const lite = buildScene(pose, { position: values.position });
@@ -105,6 +111,62 @@ async function call(name, arguments_) {
 }
 
 const settings = { kind: "image", width: 1344, height: 768 };
+const valid = (bytes) => bytes?.length > 24 && bytes.readUInt32BE(16) === settings.width && bytes.readUInt32BE(20) === settings.height;
+const checksumFor = (bytes) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+const run = promisify(execFile);
+
+async function renderImage(recipe) {
+  const scene = await call("scene_create", { recipe });
+  const job = await call("scene_render_submit", { sessionId: scene.sessionId, expectedRevision: scene.revision, settings });
+  const deadline = Date.now() + 120000;
+  for (;;) {
+    const status = await call("scene_render_status", { jobId: job.jobId });
+    if (status.state === "completed") break;
+    if (!["queued", "running", "finalizing"].includes(status.state) || Date.now() >= deadline) {
+      throw new Error(`Render ${job.jobId}: ${JSON.stringify(status)}`);
+    }
+    await delay(500);
+  }
+  const { artifacts } = await call("scene_render_result", { jobId: job.jobId, response_format: "detailed" });
+  const artifact = artifacts[0];
+  const bytes = await readFile(artifact.path);
+  if (!valid(bytes)) throw new Error("Unexpected image size");
+  const checksum = checksumFor(bytes);
+  if (artifact.sha256 && artifact.sha256.replace(/^sha256:/, "") !== checksum.slice(7)) {
+    throw new Error(`Unexpected image checksum for ${job.jobId}`);
+  }
+  return { path: artifact.path, checksum };
+}
+
+async function exportHandGuides(code, full, view, image) {
+  const palette = await renderImage(gestureMaskRecipe(full.recipe, view.camera, full.gestureHands));
+  const stem = `${code}/${view.id}`;
+  const left = `${stem}-left-seat-mask.png`;
+  const right = `${stem}-right-seat-mask.png`;
+  await run(process.env.FFMPEG_PATH || "ffmpeg", [
+    "-v", "error", "-y", "-i", palette.path,
+    "-filter_complex",
+    // Compare the seat colors so neutral highlights cannot become part of the masks.
+    "format=rgb24,colorchannelmixer=rr=1:rg=-1:gr=-1:gg=1,extractplanes=r+g[r][g];[r]lut=y='if(gte(val,128),255,0)'[left];[g]lut=y='if(gte(val,128),255,0)'[right]",
+    "-map", "[left]", "-frames:v", "1", join(output, left),
+    "-map", "[right]", "-frames:v", "1", join(output, right),
+  ]);
+  const points = projectGestureHands(full.gestureHands, view.camera, settings);
+  const path = `${stem}-hand-landmarks.json`;
+  const mask = async (file) => ({ file, checksum: checksumFor(await readFile(join(output, file))) });
+  await save(join(output, path), {
+    code, view: view.id, camera: view.camera, image,
+    width: settings.width, height: settings.height,
+    worldAxes: "metres, +Y up, -Z toward the windscreen",
+    pixelOrigin: "top-left",
+    hands: {
+      left: { ...points.left, visibleHandMask: await mask(left) },
+      right: { ...points.right, visibleHandMask: await mask(right) },
+    },
+  });
+  return path;
+}
+
 const rendered = [];
 try {
   await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "hxd2b-gestures", version: "1.0.0" } });
@@ -119,41 +181,24 @@ try {
         if (error.code !== "ENOENT") throw error;
         return null;
       }) : null;
-      const valid = (bytes) => bytes?.length > 24 && bytes.readUInt32BE(16) === settings.width && bytes.readUInt32BE(20) === settings.height;
-      const checksumFor = (bytes) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-      const record = (checksum) => ({ code: pose.code, view: view.id, file, checksum, camera: view.camera,
-        driverOrigin: full.driverOrigin, ...(crew && { assistantOrigin: full.assistantOrigin }) });
+      let checksum;
       if (valid(previous)) {
-        rendered.push(record(checksumFor(previous)));
+        checksum = checksumFor(previous);
         console.log(`${pose.code} ${view.id} reused`);
-        continue;
+      } else {
+        const image = await renderImage({ ...full.recipe, camera: view.camera });
+        checksum = image.checksum;
+        await copyFile(image.path, destination);
+        console.log(`${pose.code} ${view.id} ${checksum.slice(0, 22)}`);
       }
-      const scene = await call("scene_create", { recipe: { ...full.recipe, camera: view.camera } });
-      const job = await call("scene_render_submit", { sessionId: scene.sessionId, expectedRevision: scene.revision, settings });
-      const deadline = Date.now() + 120000;
-      for (;;) {
-        const status = await call("scene_render_status", { jobId: job.jobId });
-        if (status.state === "completed") break;
-        if (!["queued", "running", "finalizing"].includes(status.state) || Date.now() >= deadline) {
-          throw new Error(`${pose.code} ${view.id}: ${JSON.stringify(status)}`);
-        }
-        await delay(500);
-      }
-      const { artifacts } = await call("scene_render_result", { jobId: job.jobId, response_format: "detailed" });
-      const artifact = artifacts[0];
-      const bytes = await readFile(artifact.path);
-      if (!valid(bytes)) throw new Error("Unexpected image size");
-      const checksum = checksumFor(bytes);
-      if (artifact.sha256 && artifact.sha256.replace(/^sha256:/, "") !== checksum.slice(7)) {
-        throw new Error(`Unexpected image checksum for ${pose.code} ${view.id}`);
-      }
-      await copyFile(artifact.path, destination);
-      rendered.push(record(checksum));
-      console.log(`${pose.code} ${view.id} ${checksum.slice(0, 22)}`);
+      const handGuide = full.gestureHands && await exportHandGuides(pose.code, full, view, { file, checksum });
+      rendered.push({ code: pose.code, view: view.id, file, checksum, camera: view.camera,
+        driverOrigin: full.driverOrigin, ...(crew && { assistantOrigin: full.assistantOrigin }),
+        ...(handGuide && { handGuide }) });
     }
   }
   await save(join(output, "render-manifest.json"), { engineVersion, gestureVersion, position: values.position,
-    ...(crew && { cabVersion: seatedCrewCabVersion }),
+    ...(crew && { cabVersion: seatedCrewCabVersion, crewGestureVersion: seatedCrewGestureVersion, pointStage }),
     width: settings.width, height: settings.height, items: rendered });
 } finally {
   child.stdin.end();

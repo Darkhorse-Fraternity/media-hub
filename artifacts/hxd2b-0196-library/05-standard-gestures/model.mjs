@@ -1,8 +1,9 @@
-import { recipe as cab, recipeV18, seatLayout, seatLayoutV18 } from "../../hxd2b-0196-cab/model.mjs";
+import { recipe as cab, recipeV22, seatLayout, seatLayoutV18 } from "../../hxd2b-0196-cab/model.mjs";
 
 export const groupId = "ad8e900c-95c9-4323-bdae-7ca381d75740";
 export const gestureVersion = 3;
-export const seatedCrewCabVersion = "v18";
+export const seatedCrewCabVersion = "v22";
+export const seatedCrewGestureVersion = 3;
 
 // Metres, Y up, -Z to the windshield. Console and seat landmarks come from v3.
 const zeroLamp = [-1.27, 1.57, -1.16];
@@ -89,7 +90,55 @@ const personMaterials = [
   { id: "hair", color: [.26, .25, .23], roughness: .93 },
 ];
 
-function buildDriver(pose, position, detailed, seat = seatLayout.driver) {
+// B-end 2026-01-29 08:48:53, cross-checked with A-end 11:38:50.
+// From behind, the left driver's hand is higher and the right driver's reach is flatter.
+const crewPointArms = {
+  driver: {
+    upperArm: [.060, -.045, -.260],
+    forearm: [.026, .237, -.103],
+    fingers: [.012, .55, -1],
+    roll: .30,
+  },
+  assistant: {
+    upperArm: [.128, -.095, -.243],
+    forearm: [.114, .131, -.214],
+    fingers: [.030, .18, -1],
+    roll: -.12,
+  },
+};
+
+function pointArmVariation(arm, { upperArm, forearm, ...hand }) {
+  return {
+    ...arm,
+    ...hand,
+    upperArm: mul(unit(upperArm), Math.hypot(...arm.upperArm)),
+    forearm: mul(unit(forearm), Math.hypot(...arm.forearm)),
+  };
+}
+
+export const crewPointStages = {
+  standard: crewPointArms,
+  natural: {
+    driver: pointArmVariation(crewPointArms.driver, {
+      upperArm: [.071, -.070, -.247], forearm: [.031, .220, -.134],
+      fingers: [.035, .36, -1], roll: .20, extraSpread: .003, fingerBend: -.005,
+    }),
+    assistant: pointArmVariation(crewPointArms.assistant, {
+      upperArm: [.138, -.123, -.211], forearm: [.111, .155, -.200],
+      fingers: [.040, .14, -1], roll: -.21, extraSpread: .004, fingerBend: -.006,
+    }),
+  },
+  transition: {
+    // B-end 08:48:55: the left driver retracts before the right driver.
+    driver: pointArmVariation(crewPointArms.driver, {
+      upperArm: [.062, -.073, -.220], forearm: [-.020, .242, .080],
+      fingers: [.025, .90, -1], roll: .58, fingerReach: .73, fingerBend: -.030,
+    }),
+    assistant: crewPointArms.assistant,
+  },
+};
+
+function buildDriver(pose, position, detailed, seat = seatLayout.driver, pointArm) {
   const seated = pose.posture === "sit";
   const assistant = pose.role === "学习司机";
   const alternate = position === "alternate";
@@ -124,6 +173,7 @@ function buildDriver(pose, position, detailed, seat = seatLayout.driver) {
 
   const activeSide = pose.hand === "right" ? 1 : -1;
   let handCenter;
+  let pointingHand;
   for (const [name, side] of [["left", -1], ["right", 1]]) {
     const hip = [side * .091, hipY - .034, .015];
     const knee = seated ? [side * .129, .527, -.321] : [side * .114, .491, -.021 - side * .035];
@@ -156,10 +206,16 @@ function buildDriver(pose, position, detailed, seat = seatLayout.driver) {
       wrist = [side * .302, elbow[1] + .189, -.458];
       fingers = unit(sub(wrist, elbow));
     } else if (pose.shape === "point") {
-      // P031 shows the forearm rising and the paired fingertips above the worktop.
-      elbow = [side * .236, shoulderY - .048, -.283];
-      wrist = [side * .259, elbow[1] + .222, -.420];
-      fingers = unit([.016, .42, -1]);
+      if (pointArm) {
+        elbow = add(shoulder, pointArm.upperArm);
+        wrist = add(elbow, pointArm.forearm);
+        fingers = unit(pointArm.fingers);
+      } else {
+        // P031 shows the forearm rising and the paired fingertips above the worktop.
+        elbow = [side * .236, shoulderY - .048, -.283];
+        wrist = [side * .259, elbow[1] + .222, -.420];
+        fingers = unit([.016, .42, -1]);
+      }
     } else {
       elbow = [side * .244, shoulderY - .057, -.249];
       wrist = [side * .252, elbow[1] + .136, -.467];
@@ -177,7 +233,7 @@ function buildDriver(pose, position, detailed, seat = seatLayout.driver) {
     // Hand coordinates: +Y goes to the fingertips and +Z is the back of the
     // hand. Mirror the order of the digits for the left hand.
     const align = quaternionBetween(vertical, fingers);
-    const rollAngle = { point: .16, show: 2.57, vertical: .35, diagonal: .56, thumb: 1.12, six: .83 }[pose.shape];
+    const rollAngle = pointArm?.roll ?? { point: .16, show: 2.57, vertical: .35, diagonal: .56, thumb: 1.12, six: .83 }[pose.shape];
     const roll = [0, Math.sin(rollAngle / 2), 0, Math.cos(rollAngle / 2)];
     const handRotation = multiplyRotation(align, roll);
     const handPoint = (v) => add(wrist, rotate(v, handRotation));
@@ -186,30 +242,52 @@ function buildDriver(pose, position, detailed, seat = seatLayout.driver) {
     const closedPalm = fist || ["thumb", "six"].includes(pose.shape);
     ellipsoid(`${prefix}-palm`, handPoint([0, .034, 0]), [.041, closedPalm ? .040 : .043, closedPalm ? .023 : .019], skin, handRotation);
     handCenter = world(handPoint([0, .075, 0]));
+    if (pointArm) {
+      pointingHand = {
+        forward: rotate(fingers, yawRotation),
+        landmarks: {
+          elbow: world(elbow),
+          wrist: world(wrist),
+          palm: world(handPoint([0, .034, 0])),
+        },
+      };
+    }
 
     const fingersLayout = [["index", -.030, .064, .0093], ["middle", -.006, .071, .0096],
       ["ring", .015, .066, .0088], ["little", .032, .051, .0074]];
     for (const [digit, offset, length, radius] of fingersLayout) {
       const isPointing = pose.shape === "point" && (digit === "index" || digit === "middle");
-      const x = (isPointing ? offset + (digit === "index" ? .003 : -.003) : offset) * side;
+      const pairSide = digit === "index" ? -1 : 1;
+      // Standard fingertips meet along their sides. The natural variant adds
+      // a small, controlled opening around these roots.
+      const pointRoot = pointArm ? -.018 + pairSide * .0074 : offset - pairSide * .003;
+      const x = (isPointing ? pointRoot : offset) * side;
       const start = [x, .060 - (digit === "little" ? .007 : 0), .002];
       const extended = isPointing || pose.shape === "show" || (pose.shape === "six" && digit === "little");
       if (extended) {
         const spread = pose.shape === "six" ? .021 * side
           : pose.shape === "show" ? .11 * x
-            : (digit === "index" ? -.001 : .001) * side;
-        const flex = pose.shape === "show" ? -.011 : -.002;
-        const end = add(start, [spread, length, flex]);
+            : pairSide * (pointArm ? (pointArm.extraSpread ?? 0) : .001) * side;
+        const flex = pose.shape === "show" ? -.011 : (pointArm?.fingerBend ?? -.002);
+        const reach = length * (pointArm?.fingerReach ?? 1);
+        const end = add(start, [spread, reach, flex]);
         if (detailed) {
-          const joint = add(start, [spread * .61, length * .61, flex * .28]);
+          const joint = add(start, [spread * .61, reach * .61, flex * .28]);
           fingerSegment(digit, start, joint, radius);
           fingerSegment(`${digit}-tip`, joint, end, radius * .85);
+          if (pointingHand && isPointing) {
+            pointingHand.landmarks[digit] = {
+              base: world(handPoint(start)),
+              joint: world(handPoint(joint)),
+              tip: world(handPoint(end)),
+            };
+          }
         } else {
           fingerSegment(digit, start, end, radius);
         }
       } else {
-        const bend = add(start, [0, .013, -.017]);
-        const end = add(start, [0, -.011, -.024]);
+        const bend = add(start, pointArm ? [-.001 * side, .009, -.019] : [0, .013, -.017]);
+        const end = add(start, pointArm ? [-.004 * side, -.014, -.022] : [0, -.011, -.024]);
         if (detailed) {
           fingerSegment(digit, start, bend, radius);
           fingerSegment(`${digit}-tip`, bend, end, radius * .87);
@@ -236,7 +314,8 @@ function buildDriver(pose, position, detailed, seat = seatLayout.driver) {
       fingerSegment("thumb-base", thumbRoot, knuckle, .013);
       fingerSegment("thumb-tip", knuckle, tip, .0105);
     } else {
-      fingerSegment("thumb-closed", thumbRoot, [-.006 * side, .061, -.024], .012);
+      const thumbTip = pointArm ? [-.003 * side, .053, -.024] : [-.006 * side, .061, -.024];
+      fingerSegment("thumb-closed", thumbRoot, thumbTip, .012);
     }
   }
 
@@ -259,7 +338,7 @@ function buildDriver(pose, position, detailed, seat = seatLayout.driver) {
     { id: "rear-right", label: "右后上方 · 司机与台面", camera: { eye: [1.20, 1.995, 1.345], target: rearAim, fov: 59, far: 160 } },
     { id: "gesture-side", label: pose.shape === "vertical" ? "动作侧 · 手势近景" : "侧前方 · 手势近景", camera: { eye: closeEye, target: closeAim, fov: 47, far: 160 } },
   ];
-  return { nodes, views, origin, handCenter };
+  return { nodes, views, origin, handCenter, pointingHand };
 }
 
 export function buildScene(pose, { detail = "workbench", position = "standard" } = {}) {
@@ -285,29 +364,65 @@ export function buildScene(pose, { detail = "workbench", position = "standard" }
   };
 }
 
-export function buildSeatedCrewScene(pose) {
+export function buildSeatedCrewScene(pose, { pointStage = "standard" } = {}) {
   if (pose.posture !== "sit") throw new Error(`${pose.code} requires a standing driver`);
-  const driver = buildDriver(pose, "standard", true, seatLayoutV18.driver);
-  const assistant = buildDriver(pose, "standard", true, seatLayoutV18.assistant);
+  if (!Object.hasOwn(crewPointStages, pointStage) || (pointStage !== "standard" && pose.code !== "xcbzdz02")) {
+    throw new Error(`Unsupported seated crew stage: ${pose.code} / ${pointStage}`);
+  }
+  const calibratedArms = pose.code === "xcbzdz02" ? crewPointStages[pointStage] : undefined;
+  const driver = buildDriver(pose, "standard", true, seatLayoutV18.driver, calibratedArms?.driver);
+  const assistant = buildDriver(pose, "standard", true, seatLayoutV18.assistant, calibratedArms?.assistant);
   const assistantNodes = assistant.nodes.map((node) => ({
     ...node,
     id: `assistant-${node.id}`,
     material: node.material === "clothing" ? "assistant-clothing" : node.material,
   }));
-  const centerX = (seatLayoutV18.driver.x + seatLayoutV18.assistant.x) / 2;
-  const camera = { eye: [centerX, 1.98, 1.40], target: [centerX, 1.13, -.54], fov: 63, far: 160 };
+  const camera = { eye: [0, 1.98, 1.40], target: [0, 1.13, -.54], fov: 63, far: 160 };
+  const views = [
+    { id: "crew-rear", label: "双人手势 · 正后上方", camera },
+    { id: "crew-rear-left", label: "双人手势 · 左后上方",
+      camera: { eye: [-1.16, 2.07, .86], target: [.08, 1.16, -.58], fov: 69, far: 160 } },
+    { id: "crew-rear-right", label: "双人手势 · 右后上方",
+      camera: { eye: [.93, 2.02, 1.34], target: [-.04, 1.17, -.51], fov: 64, far: 160 } },
+  ];
+  if (calibratedArms) {
+    views.push(
+      {
+        id: "crew-gesture-side",
+        label: "双人手势 · 右侧腕角校对",
+        camera: { eye: [1.32, 1.90, -.09], target: [.04, 1.06, -.30], fov: 70, far: 160 },
+      },
+      {
+        id: "crew-rear-eye-level",
+        label: "双人手势 · 正后平视校对",
+        camera: { eye: [0, 1.42, 1.37], target: [0, 1.42, -.62], fov: 60, far: 160 },
+      },
+      {
+        id: "crew-side-eye-level",
+        label: "双人手势 · 右侧平视校对",
+        camera: { eye: [1.33, 1.42, .19], target: [.15, 1.42, -.34], fov: 77, far: 160 },
+      },
+    );
+  }
   return {
     title: `HXD2B 0196 I · 双人 ${pose.code} ${pose.label}`,
     description: `HXD2B 0196 I 端 ${seatedCrewCabVersion} 布局。两位司机并排坐在默认座位上，同时做${pose.label}。`,
     recipe: {
-      ...recipeV18,
-      nodes: [...recipeV18.nodes, ...driver.nodes, ...assistantNodes],
-      materials: [...recipeV18.materials, ...personMaterials,
+      ...recipeV22,
+      nodes: [...recipeV22.nodes, ...driver.nodes, ...assistantNodes],
+      materials: [...recipeV22.materials, ...personMaterials,
         { id: "assistant-clothing", color: [.29, .34, .40], roughness: .9 }],
       camera,
     },
-    views: [{ id: "crew-rear", label: "双人手势 · 后上方", camera }],
+    views,
     driverOrigin: driver.origin,
     assistantOrigin: assistant.origin,
+    ...(pointStage !== "standard" && { pointStage }),
+    ...(calibratedArms && {
+      gestureHands: {
+        left: { ...driver.pointingHand, nodePrefix: "person-right-" },
+        right: { ...assistant.pointingHand, nodePrefix: "assistant-person-right-" },
+      },
+    }),
   };
 }

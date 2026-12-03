@@ -2015,7 +2015,8 @@ const leftEdgeV17 = [[leftWallEdgeV10[0], straightEdgeZ], [leftShoulderV10[0], s
 const rightEdgeV17 = [[rightKneeEdge[0], kneeEdgeZ], [.38, straightEdgeZ], [.79, straightEdgeZ],
   [1.12, straightEdgeZ], [1.38, straightEdgeZ]];
 const worktopV17 = [...deskV10.slice(0, 2), ...rightEdgeV17.toReversed(), ...leftEdgeV17.toReversed()];
-const rebuiltV17 = /^(?:assistant-|left-apron-knee-return$|right-(?:cabinet-apron-|apron-service-|under-desk-cabinet$|lower-service-door$|lower-handle$))/;
+const rightApronParts = /^right-(?:cabinet-apron-|apron-service-|under-desk-cabinet$|lower-service-door$|lower-handle$)/;
+const rebuiltV17 = (id) => /^(?:assistant-|left-apron-knee-return$)/.test(id) || rightApronParts.test(id);
 const v16Parts = new Map(recipeV16.nodes.map((node) => [node.geometry, node.id]));
 
 export const recipeV17 = {
@@ -2032,7 +2033,7 @@ const rightCabinetInnerX = rightEdgeV17[2][0];
 
 for (const geometry of recipeV16.geometries) {
   const id = v16Parts.get(geometry.id);
-  if (id && geometry.id === `${id}-form` && rebuiltV17.test(id)) continue;
+  if (id && geometry.id === `${id}-form` && rebuiltV17(id)) continue;
   if (id === "desk-with-knee-recess" || id === "desk-edge") {
     recipeV17.geometries.push({ ...geometry, contour: worktopV17 });
   } else if (id === "left-handset-cord") {
@@ -2048,7 +2049,7 @@ for (const geometry of recipeV16.geometries) {
   }
 }
 for (const node of recipeV16.nodes) {
-  if (rebuiltV17.test(node.id)) continue;
+  if (rebuiltV17(node.id)) continue;
   if (upperLeftApron.test(node.id) && node.id !== "left-handset-cord") {
     recipeV17.nodes.push(transferFaceNode(node, apronV10, leftApronV17));
   } else if (lowerLeftApron.test(node.id)) {
@@ -2074,6 +2075,164 @@ export const recipeV18 = {
   geometries: recipeV17.geometries.filter(({ id }) => !/^(?:driver|assistant)-arm-support-/.test(id)),
 };
 for (const [name, placement] of Object.entries(seatLayoutV18)) seat(recipeV18, name, placement);
+
+// Taper the worktop only outboard of the right cabinet's inner edge. The
+// apron and service cover follow this same edge, leaving the knee recess intact.
+const taperStartX = rightEdgeV17[2][0];
+const outboardX = rightEdgeV17.at(-1)[0];
+const rightEdgeV19 = rightEdgeV17.map(([x, z]) =>
+  [x, z - .130 * Math.max(0, x - taperStartX) / (outboardX - taperStartX)]);
+const worktopV19 = [...deskV10.slice(0, 2), ...rightEdgeV19.toReversed(), ...leftEdgeV17.toReversed()];
+export const recipeV19 = {
+  ...recipeV18,
+  nodes: recipeV18.nodes.filter(({ id }) => !rightApronParts.test(id)),
+  geometries: recipeV18.geometries.filter(({ id }) => !rightApronParts.test(id.replace(/-form$/, "")))
+    .map((geometry) => /^(?:desk-with-knee-recess|desk-edge)-form$/.test(geometry.id)
+      ? { ...geometry, contour: worktopV19 }
+      : geometry),
+};
+addRightCabinet(recipeV19, rightEdgeV19);
+
+// Fit the left end against the close-up of the instrument fascia. The narrow
+// margin at the wall grows into the working surface towards the knee recess.
+const leftEdgeV20 = [[leftWallEdgeV10[0], -.420], ...leftEdgeV17.slice(1)];
+const worktopV20 = [...deskV10.slice(0, 2), ...rightEdgeV17.toReversed(), ...leftEdgeV20.toReversed()];
+export const recipeV20 = { ...recipeV18, nodes: [], geometries: [] };
+const apronV20 = apronPlane(leftEdgeV20[0], leftEdgeV20[1], apronTopV10, -.430, recipeV20);
+const seamL20 = apronV20.point(skirtLeftV10, -apronDepthV10);
+const seamR20 = apronV20.point(skirtRightV10, -apronDepthV10);
+const lowerV20 = apronPlane([seamL20[0], seamL20[2]], [seamR20[0], seamR20[2]], seamL20[1] - .003, .042, recipeV20);
+for (const geometry of recipeV18.geometries) {
+  if (geometry.id === "left-apron-knee-return-form") continue;
+  if (/^(?:desk-with-knee-recess|desk-edge)-form$/.test(geometry.id)) {
+    recipeV20.geometries.push({ ...geometry, contour: worktopV20 });
+  } else if (geometry.id === "left-slanted-cabinet-apron-form") {
+    const contour = [[0, 0], [apronV20.width, 0], [skirtRightV10, -apronDepthV10], [skirtLeftV10, -apronDepthV10]];
+    recipeV20.geometries.push({ ...geometry, contour });
+  } else if (geometry.id === "left-handset-cord-form") {
+    const path = geometry.path.map((point) => apronV20.point(...leftApronV17.local(point)));
+    recipeV20.geometries.push({ ...geometry, path });
+  } else {
+    recipeV20.geometries.push(geometry);
+  }
+}
+for (const node of recipeV18.nodes) {
+  if (node.id === "left-apron-knee-return") continue;
+  if (upperLeftApron.test(node.id) && node.id !== "left-handset-cord") {
+    recipeV20.nodes.push(transferFaceNode(node, leftApronV17, apronV20));
+  } else if (lowerLeftApron.test(node.id)) {
+    recipeV20.nodes.push(transferFaceNode(node, leftLowerV17, lowerV20));
+  } else {
+    recipeV20.nodes.push(node);
+  }
+}
+addLeftKneeReturn(recipeV20, apronV20, leftEdgeV20.at(-1), seamR20);
+
+// In plan, the two outer fascia feet run along the neighboring worktop edge.
+// The middle console still has a deeper working area and a knee recess.
+function parallelEdgeZ([x0, z0], [x1, z1], gap) {
+  const slope = (z1 - z0) / (x1 - x0);
+  return (x) => z0 + slope * (x - x0) + gap * Math.hypot(1, slope);
+}
+const fasciaMarginV21 = .035;
+const leftFootZ = parallelEdgeZ(leftEdgeV20[0], leftEdgeV20[1], -fasciaMarginV21);
+const ventWallFootV21 = [ventWallFoot[0], ventWallFoot[1], leftFootZ(ventWallFoot[0])];
+const ventFoldFootV21 = [gaugeFootV13[0], gaugeFootV13[1], leftFootZ(gaugeFootV13[0])];
+const rightFootInner = [rightCheekInnerFoot[0], rightCheekInnerFoot[2]];
+const rightFootOuter = [rightCheekOuterFoot[0], rightCheekOuterFoot[2]];
+const rightOuterZ = parallelEdgeZ(rightFootInner, rightFootOuter, fasciaMarginV21);
+const rightEdgeV21 = [rightEdgeV17[0], [rightEdgeV17[1][0], -.394],
+  ...rightEdgeV17.slice(2).map(([x]) => [x, rightOuterZ(x)])];
+const worktopV21 = [...deskV10.slice(0, 2), ...rightEdgeV21.toReversed(), ...leftEdgeV20.toReversed()];
+
+export const recipeV21 = { ...recipeV20, geometries: [], nodes: [] };
+const ventFootPlane = planeThrough(ventWallFootV21, ventFoldFootV21, ventWallTop, recipeV21);
+const ventHeadAtFold = facePointAt(ventFootPlane, gaugeHeadV13[0], ventWallTop[1]);
+const ventV21 = planeThrough(ventWallTop, ventHeadAtFold, ventWallFootV21, recipeV21);
+const gaugeHeadV21 = facePointAt(ventV21, gaugeHeadV13[0], gaugeHeadV13[1]);
+const gaugeInnerFoot = facePointAt(instrumentsV13, -.818, ventFoldFootV21[1]);
+const gaugeFootPlane = planeThrough(ventFoldFootV21, gaugeInnerFoot, gaugeHeadV21, recipeV21);
+const gaugeInnerHead = facePointAt(gaugeFootPlane, instrumentHead[0], gaugeHeadV21[1]);
+const gaugeV21 = planeThrough(gaugeHeadV21, gaugeInnerHead, ventFoldFootV21, recipeV21);
+const leftVentFaces = { previous: ventV11, fitted: ventV21 };
+const leftGaugeFaces = { previous: instrumentsV13, fitted: gaugeV21 };
+function leftFasciaFit(id) {
+  if (ventContent.test(id)) return leftVentFaces;
+  if (onInstrumentFaceV13(id)) return leftGaugeFaces;
+}
+for (const geometry of recipeV20.geometries) {
+  const id = geometry.id.replace(/-form$/, "");
+  if (rightApronParts.test(id)) continue;
+  const fit = leftFasciaFit(id);
+  if (id === "desk-with-knee-recess" || id === "desk-edge") {
+    recipeV21.geometries.push({ ...geometry, contour: worktopV21 });
+  } else if (fit) {
+    const project = ([u, v]) => {
+      const [x, y] = fit.previous.point(u, v);
+      return fit.fitted.local(facePointAt(fit.fitted, x, y)).slice(0, 2);
+    };
+    recipeV21.geometries.push({ ...geometry, contour: geometry.contour.map(project),
+      holes: geometry.holes.map((hole) => hole.map(project)) });
+  } else if (id === "left-fascia-worktop-seam") {
+    const path = [ventWallFootV21, ventFoldFootV21, gaugeInnerFoot].map(([x, , z]) =>
+      [x, worktopHeight + .002, z + .002]);
+    recipeV21.geometries.push({ ...geometry, path });
+  } else if (id === "right-cabinet-case") {
+    // The concealed case clears the inboard end of the fitted cabinet face.
+    const contour = geometry.contour.map(([depth, y]) => [depth < .5 ? depth + .060 : depth, y]);
+    recipeV21.geometries.push({ ...geometry, contour });
+  } else {
+    recipeV21.geometries.push(geometry);
+  }
+}
+for (const node of recipeV20.nodes) {
+  if (rightApronParts.test(node.id)) continue;
+  const fit = leftFasciaFit(node.id);
+  recipeV21.nodes.push(fit ? transferFaceNode(node, fit.previous, fit.fitted) : node);
+}
+addRightCabinet(recipeV21, rightEdgeV21);
+
+// Both forward side windows share the right-hand profile in the wall's YZ plane.
+const frontSideWindowPart = /^(?:window-(?:surround|rebate)|side-glass)$/;
+const leftLiningV22 = { geometries: [], nodes: [] };
+const leftWindowShiftV22 = windowShift.right - windowShift.left;
+addSideLining(leftLiningV22, "left", [-1.055, .81, .058, 1.965], -1.382, -1.377,
+  ([z, y]) => [z + leftWindowShiftV22, y], .068);
+
+const rightWindowGeometries = new Map(recipeV21.geometries.filter(({ id }) => id.startsWith("right-"))
+  .map((geometry) => [geometry.id, geometry]));
+const rightWindowNodes = new Map(recipeV21.nodes.filter(({ id }) => id.startsWith("right-"))
+  .map((node) => [node.id, node]));
+const rightWindowOpening = rightWindowGeometries.get("right-side-glass-form").contour;
+
+export const recipeV22 = {
+  ...recipeV21,
+  geometries: [
+    ...recipeV21.geometries.filter(({ id }) => !id.startsWith("left-side-lining-")).map((geometry) => {
+      const { id } = geometry;
+      if (id === "left-side-wall-form") return { ...geometry, holes: [rightWindowOpening] };
+      if (id.startsWith("left-") && frontSideWindowPart.test(id.slice(5, -5))) {
+        return { ...rightWindowGeometries.get(`right-${id.slice(5)}`), id };
+      }
+      return geometry;
+    }),
+    ...leftLiningV22.geometries.map((geometry) => isLinerFace(geometry.id) ? { ...geometry, holes: [] } : geometry),
+  ],
+  nodes: [
+    ...recipeV21.nodes.filter(({ id }) => !id.startsWith("left-side-lining-")).map((node) => {
+      const { id } = node;
+      if (!id.startsWith("left-")) return node;
+      const part = id.slice(5);
+      if (!frontSideWindowPart.test(part) && !part.startsWith("window-fastener-")) return node;
+      const source = rightWindowNodes.get(`right-${part}`);
+      const [x, y, z] = source.translation;
+      // Side-wall polygons extrude toward -X on both sides.
+      const depth = rightWindowGeometries.get(source.geometry)?.depth ?? 0;
+      return { ...source, id, geometry: node.geometry, translation: [depth - x, y, z] };
+    }),
+    ...leftLiningV22.nodes.map((node) => isLinerFace(node.id) ? { ...node, material: "punched-side-lining" } : node),
+  ],
+};
 
 export const dimensions = {
   source: "Estimates based on supplied photographs and video",

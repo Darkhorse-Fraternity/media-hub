@@ -6,8 +6,10 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from math import isclose
+import os
 from pathlib import Path
 import runpy
+import subprocess
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -131,7 +133,12 @@ def assets(call, folder):
             raise RuntimeError(f"Wrong input checksum for {item['file']}")
         version = manifest.get("gestureVersion", 1)
         version_tag = "" if version == 1 else f"-gesture-v{version}"
-        filename = f"HXD2B-0196-I-v3{version_tag}-{item['code']}-{manifest['position']}-{item['view']}.png"
+        if "crewGestureVersion" in manifest:
+            version_tag = f"{manifest['cabVersion']}-crew-v{manifest['crewGestureVersion']}"
+            stage = manifest.get("pointStage", "standard")
+            filename = f"HXD2B-0196-I-{version_tag}-{item['code']}-{stage}-{item['view']}.png"
+        else:
+            filename = f"HXD2B-0196-I-v3{version_tag}-{item['code']}-{manifest['position']}-{item['view']}.png"
         existing_id = existing.get(checksum)
         if existing_id:
             return {**item, "previs_asset_id": existing_id}
@@ -152,7 +159,65 @@ def assets(call, folder):
     own = {item["id"]: item for item in call(list_path)["assets"]}
     if not all(own.get(item["previs_asset_id"], {}).get("checksum") == item["checksum"] for item in published):
         raise RuntimeError("Some reference images are missing from the verified asset listing")
-    save(folder / "ydc-references.json", {**manifest, "items": published})
+    result = {**manifest, "items": published}
+    save(folder / "ydc-references.json", result)
+    return result
+
+
+def crew_catalog(call, folder):
+    stages = ("standard", "natural", "transition")
+    manifests = {stage: read(folder / stage / "render-manifest.json") for stage in stages}
+    baseline = manifests["standard"]
+    occlusion = {}
+    for stage, manifest in manifests.items():
+        if (manifest["pointStage"] != stage or
+                any(manifest[key] != baseline[key]
+                    for key in ("cabVersion", "crewGestureVersion", "width", "height")) or
+                not manifest["items"] or
+                any(row["code"] != "xcbzdz02" for row in manifest["items"]) or
+                len({row["view"] for row in manifest["items"]}) != len(manifest["items"])):
+            raise ValueError(f"Invalid xcbzdz02 seated-crew manifest for {stage}")
+        for row in manifest["items"]:
+            guide = read(folder / stage / row["handGuide"])
+            hidden = []
+            for seat, hand in guide["hands"].items():
+                mask = hand["visibleHandMask"]
+                path = folder / stage / mask["file"]
+                if mask["checksum"] != "sha256:" + sha256(path.read_bytes()):
+                    raise ValueError(f"Wrong mask checksum for {path}")
+                pixels = subprocess.check_output([
+                    os.environ.get("FFMPEG_PATH") or "ffmpeg", "-v", "error", "-i", str(path),
+                    "-frames:v", "1", "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1",
+                ])
+                if len(pixels) != manifest["width"] * manifest["height"]:
+                    raise ValueError(f"Wrong mask size for {path}")
+                if not any(pixels):
+                    hidden.append(seat)
+            occlusion[stage, row["view"]] = hidden
+    items = []
+    for stage in stages:
+        published = assets(call, folder / stage)
+        for row in published["items"]:
+            view = row["view"]
+            items.append({
+                "gesture_code": row["code"],
+                "point_stage": stage,
+                "view_id": view,
+                "camera": row["camera"],
+                "previs_asset_id": row["previs_asset_id"],
+                "checksum": row["checksum"],
+                "file": f"{stage}/{row['file']}",
+                "hand_guide": f"{stage}/{row['handGuide']}",
+                "occluded_seats": occlusion[stage, view],
+            })
+    save(folder / "ydc-white-model-catalog.json", {
+        "cab": "HXD2B-0196-I",
+        "cab_version": baseline["cabVersion"],
+        "crew_gesture_version": baseline["crewGestureVersion"],
+        "width": baseline["width"],
+        "height": baseline["height"],
+        "items": items,
+    })
 
 
 def queue_render(call, folder, code):
@@ -168,7 +233,7 @@ def queue_render(call, folder, code):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("scenes", "assets", "render-test"))
+    parser.add_argument("action", choices=("scenes", "assets", "crew-catalog", "render-test"))
     parser.add_argument("folder", type=Path)
     parser.add_argument("--code", choices=SCENE_CODES, default="xcbzdz02")
     parser.add_argument("--revise-code", action="append", choices=SCENE_CODES, default=[])
@@ -178,5 +243,7 @@ if __name__ == "__main__":
         queue_render(request, args.folder, args.code)
     elif args.action == "scenes":
         scenes(request, args.folder, args.revise_code)
+    elif args.action == "crew-catalog":
+        crew_catalog(request, args.folder)
     else:
         assets(request, args.folder)
