@@ -79,6 +79,25 @@ node artifacts/hxd2b-0196-library/05-standard-gestures/build.mjs --seated-crew -
 node artifacts/hxd2b-0196-library/05-standard-gestures/build.mjs --seated-crew --code xcbzdz02 --point-stage transition --view crew-rear-right --view crew-gesture-side
 ```
 
+### Megafeis 双司机图片素材
+
+以下白模使用 HXD2B v22 司机室和 v3 双司机手势。YDC 按动作阶段和机位选择 `previs_asset_id`。右后方和右侧适合核对两人的指形与指向。正后平视可用来构图，右座手部被遮挡，双手验收应选其他机位。
+
+| 动作阶段 | 机位 | `previs_asset_id` |
+| --- | --- | --- |
+| 标准 | 正后 `crew-rear` | `e101be19-1a01-42a7-8095-4bb2406d4bbc` |
+| 标准 | 左后 `crew-rear-left` | `fc22a8ae-da14-4060-a15a-f9305755266b` |
+| 标准 | 右后 `crew-rear-right` | `dd133861-d092-459e-ab18-b6f76b402bb1` |
+| 标准 | 右侧校对 `crew-gesture-side` | `9ca1eea4-63de-4243-8ddd-6cbec490df69` |
+| 标准 | 右侧平视 `crew-side-eye-level` | `edf4d41d-9941-4159-bb1f-3b1408165c3d` |
+| 仅构图 | 正后平视 `crew-rear-eye-level` | `da5e79e3-29ba-4f51-b780-066459d51dcc` |
+| 自然偏差 | 右后 `crew-rear-right` | `5195ce3a-a2b8-4708-830f-3b341a1c65bc` |
+| 自然偏差 | 右侧校对 `crew-gesture-side` | `c307e400-2bbd-4835-960f-a124f87141d4` |
+| 收手过渡 | 右后 `crew-rear-right` | `83db3b79-1c13-44a0-9e02-071ab01a9653` |
+| 收手过渡 | 右侧校对 `crew-gesture-side` | `baca857f-6a83-4023-8bd5-698ec20b3e79` |
+
+双司机服饰参考 ID 为 `e89ac371-dba5-4aed-95a3-9034b0d3e93f`，实拍双手腕角与朝向对照为 `1f7712f5-f392-46ae-bbf5-9b6e1bb35113`。按需传入 `reference_asset_ids`。图片库中标为「停用」的 v2 双司机白模只用于回查旧批次。[Megafeis 图片库](https://media-hub.test-xm.pumpkii.click:8880/images)
+
 历史手势场景的构建命令如下。
 
 ```sh
