@@ -27,7 +27,7 @@ async function handleGet(request: Request): Promise<Response> {
   }
 }
 
-async function handlePost(request: Request): Promise<Response> {
+export async function handlePost(request: Request): Promise<Response> {
   try {
     const { caller } = await createAgentApiCaller(request);
     const input = createScriptBody.parse(await readAgentJson(request));

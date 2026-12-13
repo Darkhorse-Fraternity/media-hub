@@ -22,6 +22,7 @@ import {
   resizePrevisMotion,
 } from "~/lib/previs-editor";
 import { useTRPC } from "~/lib/trpc";
+import { AwThreeCapture } from "./aw-three-capture";
 import {
   PrevisGroupControls,
   PrevisSceneMetadata,
@@ -437,6 +438,7 @@ function AuthenticatedPrevis() {
           )}
         </aside>
         <section className="min-w-0 p-4 lg:p-6">
+          <AwThreeCapture />
           {message && (
             <p
               role="status"

@@ -1,5 +1,6 @@
 import { z } from "zod/v4";
 
+export * from "./aw-three";
 export * from "./previs";
 
 // Auth schemas
@@ -344,6 +345,16 @@ export const MEDIA_H3_REFERENCE_VIDEO_MAX_BYTES = 50_000_000;
 export const MEDIA_H3_REFERENCE_VIDEO_FPS = 24;
 export const MEDIA_H3_REFERENCE_VIDEO_MIN_FRAMES = 56;
 export const MEDIA_H3_REFERENCE_VIDEO_MAX_FRAMES = 124;
+
+export function matchesH3ReferenceAspect(
+  source: { width: number; height: number },
+  output: { width: number; height: number },
+) {
+  return (
+    Math.abs(source.width / source.height - output.width / output.height) <=
+    0.005
+  );
+}
 export const mediaH3ReferenceVideoSchema = z.object({
   storageKey: z.string().min(1),
   name: z.string().min(1).max(255),
@@ -694,6 +705,7 @@ export const generateMediaVideoScriptSchema = z.object({
     MEDIA_H3_DEFAULT_QUALITY_PRESET,
   ),
   h3Profile: z.string().trim().min(1).max(200).optional(),
+  h3ReferenceProfile: z.string().trim().min(1).max(200).optional(),
   continuityMode: z.enum(["independent", "native_av"]).optional(),
 });
 

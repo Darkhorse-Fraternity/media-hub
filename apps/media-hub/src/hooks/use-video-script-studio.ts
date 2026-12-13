@@ -50,6 +50,7 @@ export function useVideoScriptStudio(
   const [width, setWidth] = useState(1344);
   const [height, setHeight] = useState(768);
   const [defaultProfile, setDefaultProfile] = useState("");
+  const [referenceProfile, setReferenceProfile] = useState("");
   const [continuityBible, setContinuityBible] =
     useState<MediaVideoScriptContinuityBible>(EMPTY_CONTINUITY_BIBLE);
   const [shots, setShots] = useState<MediaVideoScriptShot[]>([]);
@@ -244,6 +245,9 @@ export function useVideoScriptStudio(
     createAnimaticMutation.isPending;
   const generationProfiles = (healthQuery.data?.profiles ?? []).filter(
     (profile) => profile.kind === "generate",
+  );
+  const referenceProfiles = (healthQuery.data?.profiles ?? []).filter(
+    (profile) => profile.supportsReferenceVideo,
   );
   const selectedProfile = generationProfiles.find(
     (profile) =>
@@ -515,11 +519,17 @@ export function useVideoScriptStudio(
       const onlyReferences =
         requestedShots.length > 0 &&
         requestedShots.every((shot) => shot.referenceArtifactId);
+      const includesReference = requestedShots.some(
+        (shot) => shot.referenceArtifactId,
+      );
       const result = await generateMutation.mutateAsync({
         id: selectedScriptId,
         shotIds: shotId ? [shotId] : selectedShotIds,
         qualityPreset,
         h3Profile: onlyReferences ? undefined : defaultProfile || undefined,
+        h3ReferenceProfile: includesReference
+          ? referenceProfile || undefined
+          : undefined,
         continuityMode,
       });
       setSelectedShotIds([]);
@@ -704,6 +714,9 @@ export function useVideoScriptStudio(
     bridgeMutation,
     generating,
     generationProfiles,
+    referenceProfiles,
+    referenceProfile,
+    setReferenceProfile,
     assets,
     totalDuration,
     scriptIssues,

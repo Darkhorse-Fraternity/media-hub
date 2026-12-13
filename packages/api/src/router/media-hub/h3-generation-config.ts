@@ -3,6 +3,7 @@ import { MEDIA_H3_PROMPT_MAX_LENGTH } from "@acme/validators";
 
 export const DEFAULT_H3_GENERATION_PROFILE = "platform-h3-i2v-inline-v1";
 export const DEFAULT_H3_EDIT_PROFILE = "platform-h3-ref2va-edit-v1";
+export const FASTH3_OMNI_REFERENCE_PROFILE = "platform-fasth3-omni-ref-v1";
 // Backward-compatible alias for callers that still use the original name.
 export const H3_PROFILE = DEFAULT_H3_GENERATION_PROFILE;
 export const H3_FPS = 24;

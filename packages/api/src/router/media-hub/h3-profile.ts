@@ -1,12 +1,39 @@
 import { TRPCError } from "@trpc/server";
 
+import type { MediaGenerationProviderHealth } from "./generation";
 import { getMediaGenerationProviderHealth } from "./generation";
+import { FASTH3_OMNI_REFERENCE_PROFILE } from "./h3-generation-config";
+
+export function defaultH3ReferenceProfile(
+  profiles: MediaGenerationProviderHealth["profiles"],
+  fallback: string,
+): string {
+  return profiles.some(
+    (profile) =>
+      profile.id === FASTH3_OMNI_REFERENCE_PROFILE &&
+      profile.supportsReferenceVideo,
+  )
+    ? FASTH3_OMNI_REFERENCE_PROFILE
+    : fallback;
+}
+
+export async function requireH3ReferenceProfile(
+  requested: string | undefined,
+  fallback: string,
+) {
+  const health = await getMediaGenerationProviderHealth(false);
+  const profileId =
+    requested ?? defaultH3ReferenceProfile(health.profiles, fallback);
+  return requireH3Profile(profileId, "reference", health);
+}
 
 export async function requireH3Profile(
   profileId: string,
   kind: "generate" | "edit" | "reference",
+  currentHealth?: MediaGenerationProviderHealth,
 ) {
-  const health = await getMediaGenerationProviderHealth(false);
+  const health =
+    currentHealth ?? (await getMediaGenerationProviderHealth(false));
   if (health.status !== "healthy") {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",

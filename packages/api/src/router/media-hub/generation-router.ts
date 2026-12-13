@@ -66,7 +66,11 @@ import {
   validateH3GenerationPrompt,
   validateH3ReferencePrompt,
 } from "./h3-generation-config";
-import { requireH3Profile } from "./h3-profile";
+import {
+  defaultH3ReferenceProfile,
+  requireH3Profile,
+  requireH3ReferenceProfile,
+} from "./h3-profile";
 import { h3ReferenceAudioCapabilityIssue } from "./h3-reference-audio";
 import {
   assertReferenceStorageOwner,
@@ -111,7 +115,10 @@ export const mediaGenerationRouter = {
     return {
       ...health,
       defaultGenerationProfile: systemSettings.h3GenerationProfile,
-      defaultReferenceGenerationProfile: systemSettings.h3EditProfile,
+      defaultReferenceGenerationProfile: defaultH3ReferenceProfile(
+        health.profiles,
+        systemSettings.h3EditProfile,
+      ),
     };
   }),
 
@@ -264,15 +271,17 @@ export const mediaGenerationRouter = {
           message: "最多选择 4 张风格或主体参考图",
         });
       }
-      const selectedProfileId =
-        input.h3Profile ??
-        (input.generationMode === "reference"
-          ? systemSettings.h3EditProfile
-          : systemSettings.h3GenerationProfile);
-      const selectedProfile = await requireH3Profile(
-        selectedProfileId,
-        input.generationMode === "reference" ? "reference" : "generate",
-      );
+      const selectedProfile =
+        input.generationMode === "reference"
+          ? await requireH3ReferenceProfile(
+              input.h3Profile,
+              systemSettings.h3EditProfile,
+            )
+          : await requireH3Profile(
+              input.h3Profile ?? systemSettings.h3GenerationProfile,
+              "generate",
+            );
+      const selectedProfileId = selectedProfile.id;
       const referenceAudioIssue = h3ReferenceAudioCapabilityIssue(
         selectedProfileId,
         input.referenceAudios.length,

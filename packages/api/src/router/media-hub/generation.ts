@@ -27,6 +27,7 @@ import {
 } from "./generation-speech-validation";
 import { cancelGenerationGpuRequest } from "./gpu-resource-broker";
 import {
+  FASTH3_OMNI_REFERENCE_PROFILE,
   H3_FPS,
   H3_I2VA_ALIGNMENT,
   H3_SEGMENT_FRAMES,
@@ -82,7 +83,7 @@ export interface MediaGenerationProviderHealth {
 
 export interface MediaGenerationProviderProfile {
   id: string;
-  kind: "generate" | "edit";
+  kind: "generate" | "edit" | "reference";
   adapter: string | null;
   workflowVersion: string | null;
   modelVersion: string | null;
@@ -121,16 +122,19 @@ function normalizeProviderProfiles(
   return (profileIds ?? [])
     .filter((id) => {
       const kind = detailById.get(id)?.kind;
-      if (kind) return kind === "generate" || kind === "edit";
+      if (kind)
+        return kind === "generate" || kind === "edit" || kind === "reference";
       return !id.includes("hidream");
     })
     .map((id) => {
       const detail = detailById.get(id);
       const kind =
-        detail?.kind === "edit" ||
-        (!detail?.kind && id.toLowerCase().includes("ref2va"))
-          ? "edit"
-          : "generate";
+        detail?.kind === "reference"
+          ? "reference"
+          : detail?.kind === "edit" ||
+              (!detail?.kind && id.toLowerCase().includes("ref2va"))
+            ? "edit"
+            : "generate";
       return {
         id,
         kind,
@@ -1026,9 +1030,11 @@ async function createDraftFromGeneration(
     videoStorageKey: outputStorageKey,
     aiPrompts: {
       source:
-        job.kind === "edit" || job.referenceVideo
-          ? "minimax-h3-ref2va"
-          : "minimax-h3",
+        job.profile === FASTH3_OMNI_REFERENCE_PROFILE
+          ? "fasth3-omni"
+          : job.kind === "edit" || job.referenceVideo
+            ? "minimax-h3-ref2va"
+            : "minimax-h3",
       generationJobId: job.id,
       sourceGenerationJobId: job.sourceGenerationJobId,
       editSegments: job.editSegments,

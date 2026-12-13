@@ -9,6 +9,7 @@ import { TRPCError } from "@trpc/server";
 import type { MediaGenerationReferenceVideo } from "@acme/db/schema";
 import { getMediaHubObject } from "@acme/storage";
 import {
+  matchesH3ReferenceAspect,
   MEDIA_H3_REFERENCE_VIDEO_FPS,
   MEDIA_H3_REFERENCE_VIDEO_MAX_BYTES,
   MEDIA_H3_REFERENCE_VIDEO_MAX_FRAMES,
@@ -68,6 +69,7 @@ interface ReferenceProbe {
   streams?: {
     codec_type?: string;
     codec_name?: string;
+    pix_fmt?: string;
     width?: number;
     height?: number;
     avg_frame_rate?: string;
@@ -75,6 +77,7 @@ interface ReferenceProbe {
     duration?: string;
   }[];
   format?: { duration?: string };
+  frames?: { best_effort_timestamp_time?: string }[];
 }
 
 export function referenceVideoProbeMetadata(
@@ -109,7 +112,7 @@ export function referenceVideoProbeMetadata(
     height < 64 ||
     width > 1344 ||
     height > 1344 ||
-    Math.abs(width / height - expected.width / expected.height) > 0.005
+    !matchesH3ReferenceAspect({ width, height }, expected)
   ) {
     throw new TRPCError({
       code: "BAD_REQUEST",
@@ -165,6 +168,22 @@ export async function inspectStoredH3ReferenceVideo(
       cause: error,
     });
   }
+  return {
+    ...input,
+    ...(await inspectH3ReferenceVideoBytes(content, expected)),
+  };
+}
+
+export async function inspectH3ReferenceVideoBytes(
+  content: Buffer,
+  expected: { width: number; height: number },
+  awThree = false,
+) {
+  if (!content.length || content.length > MEDIA_H3_REFERENCE_VIDEO_MAX_BYTES)
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "参考视频为空或超过 50 MB",
+    });
   const dir = await mkdtemp(join(tmpdir(), "media-hub-previs-"));
   try {
     const path = join(dir, "reference.mp4");
@@ -181,6 +200,13 @@ export async function inspectStoredH3ReferenceVideo(
           "-count_frames",
           "-show_streams",
           "-show_format",
+          ...(awThree
+            ? [
+                "-show_frames",
+                "-show_entries",
+                "frame=best_effort_timestamp_time:stream=codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,nb_read_frames,duration:format=duration",
+              ]
+            : []),
           "-of",
           "json",
           path,
@@ -197,8 +223,30 @@ export async function inspectStoredH3ReferenceVideo(
     }
     const metadata = referenceVideoProbeMetadata(probe, expected);
     assertH3ReferenceVideoLength(metadata.frameCount);
+    if (
+      awThree &&
+      (content.toString("ascii", 4, 8) !== "ftyp" ||
+        probe.streams?.length !== 1 ||
+        probe.streams[0]?.pix_fmt !== "yuv420p" ||
+        metadata.width !== expected.width ||
+        metadata.height !== expected.height ||
+        metadata.frameCount !== MEDIA_H3_REFERENCE_VIDEO_MAX_FRAMES ||
+        probe.frames?.length !== metadata.frameCount ||
+        probe.frames.some((frame, index) => {
+          const seconds = Number(frame.best_effort_timestamp_time);
+          return (
+            !Number.isFinite(seconds) ||
+            Math.abs(seconds - index / MEDIA_H3_REFERENCE_VIDEO_FPS) > 0.002
+          );
+        }))
+    ) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message:
+          "AW Three 运动参考必须为无音轨的 H.264 yuv420p MP4、24 FPS 恒定帧率、124 帧，且尺寸与请求一致",
+      });
+    }
     return {
-      ...input,
       ...metadata,
       checksum: `sha256:${createHash("sha256").update(content).digest("hex")}`,
     };

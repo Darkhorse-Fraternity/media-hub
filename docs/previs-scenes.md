@@ -1,6 +1,20 @@
 # 轻量白模：场景和版本 API
 
-Issue #12：场景创建与修正、版本、归档、复制、浏览器预览、异步批量 PNG/MP4、素材入库和视频引用。工作台入口为 `/previs`。固定使用 Crucible `0.20.0`；场景校验使用 CPU authoring API，服务端渲染通过受控 Chromium 软件渲染，不占用共享 GPU。
+现有白模工作台（Issue #12）位于 `/previs`，支持场景编辑、版本、归档、复制、浏览器预览、异步批量 PNG/MP4、素材入库和视频引用。Crucible 场景使用 `0.20.0`，通过 CPU 校验场景，并用 Chromium 软件渲染。
+
+## AW Three 铁路静帧试点
+
+试点支持 HXD2B 0196（`hxd2b-0196`）、SS4-662（`ss4-662`）和邻线对向会车（`rail-forward-meet`）。部署时应用数据库迁移 `0032_aw_three_image_sources.sql`，将 `MEDIA_HUB_AW_THREE_ORIGIN` 指向 Media Hub 服务端可访问的固定部署。浏览器使用不同地址时，另设 `MEDIA_HUB_AW_THREE_STUDIO_ORIGIN`。较早的 AW Three 可用 `MEDIA_HUB_AW_THREE_RELEASE` 记录固定部署版本，支持 HXD2B 和邻线会车。
+
+新版响应包含实际使用的发布版本、渲染器和素材指纹，以及场景 SHA-256。Media Hub 对照场景解析返回的 SHA-256 和地图版本，校验通过后保存 PNG 和来源快照。SS4-662 使用这一新版接口。
+
+1. 在 `/previs` 的「AW Three 铁路静帧」打开 AW Three，调整场景后选择「导出场景配置」。
+2. 把导出的 JSON 上传到 Media Hub，选择机位、采样时刻和尺寸，点击「渲染并加入素材库」。同一账号重复登记字节相同的 PNG 会复用素材 ID，各个场景快照分别记录。
+3. YDC 将素材 ID 填入图片批次的 `previs_asset_id`。写实视频从图片素材库选取构图参考，先完成并复核写实静帧，再在导演台选为首帧。
+
+Agent 可以用 Bearer Token 调用 `POST /api/v1/image-assets/aw-three`，请求为 `{ "scene": <AW Three 场景 JSON>, "camera_id": "gesture-side", "width": 896, "height": 512, "time_seconds": 0 }`。省略尺寸和时刻时使用示例默认值。响应含 `image_asset_id`、PNG 的 SHA-256 和实际出图用的场景。使用 `GET /api/v1/image-assets/aw-three?asset_id=<UUID>` 查询同一账号下该素材的最近 25 条来源，包括地图版本、渲染部署、机位、时刻和尺寸。接口规格见 `GET /api/openapi`。
+
+第二阶段使用异步视频导出、私有 MP4 和导演台的 `reference_artifact_id`。服务间接口、媒体规格和验收流程见 [AW Three 运动参考导出协议](aw-three-video-export.md)。
 
 ## 从白模到写实视频
 

@@ -104,6 +104,8 @@ export function handleAgentApiError(error: unknown): Response {
       CONFLICT: 409,
       PRECONDITION_FAILED: 412,
       TOO_MANY_REQUESTS: 429,
+      BAD_GATEWAY: 502,
+      GATEWAY_TIMEOUT: 504,
     };
     return agentJson(
       { error: { code: error.code.toLowerCase(), message: error.message } },

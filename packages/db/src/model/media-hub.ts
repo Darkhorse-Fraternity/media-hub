@@ -497,6 +497,42 @@ export const mediaImageAsset = pgTable(
   ],
 );
 
+export interface MediaAwThreeCaptureSource {
+  projectId: string;
+  mapId: string;
+  mapVersion: string;
+  rendererRelease: string;
+  rendererSha256?: string;
+  assetsSha256?: string;
+  sceneSha256?: string;
+  chromiumVersion?: string;
+  renderBackend?: string;
+  scene: Record<string, unknown>;
+  cameraId: string;
+  timeSeconds: number;
+  width: number;
+  height: number;
+}
+
+/** Multiple scene snapshots can produce the same PNG in one user's library. */
+export const mediaImageAwThreeSource = pgTable(
+  "media_image_aw_three_source",
+  {
+    assetId: text("asset_id")
+      .notNull()
+      .references(() => mediaImageAsset.id, { onDelete: "cascade" }),
+    snapshotChecksum: text("snapshot_checksum").notNull(),
+    source: jsonb("source").$type<MediaAwThreeCaptureSource>().notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("media_image_aw_three_source_asset_snapshot_uidx").on(
+      table.assetId,
+      table.snapshotChecksum,
+    ),
+  ],
+);
+
 /** 图片修改任务的有序输入资产；任务和资产 owner 在服务端创建时强校验一致。 */
 export const mediaImageJobInput = pgTable(
   "media_image_job_input",
