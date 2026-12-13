@@ -1,64 +1,14 @@
 import { z } from "zod/v4";
 
 import { getMediaHubObjectResponse } from "@acme/storage";
-import { mediaPrevisIdempotencyKeySchema } from "@acme/validators";
 
 import {
   agentJson,
   createAgentApiCaller,
   handleAgentApiError,
   readAgentJson,
-  readOptionalAgentJson,
 } from "./agent-api";
 
-export const createPrevisRenderBody = z
-  .object({
-    revision_id: z.string().uuid(),
-    output_type: z.enum(["image", "video"]).optional(),
-    profile: z.enum(["preview", "standard", "h3_reference"]).optional(),
-    view_ids: z.array(z.string()).optional(),
-    frames: z.array(z.number()).optional(),
-    timeline_fps: z.number().optional(),
-    width: z.number().optional(),
-    height: z.number().optional(),
-    fps: z.number().optional(),
-    start_seconds: z.number().optional(),
-    duration_seconds: z.number().optional(),
-  })
-  .strict();
-const changeBody = z
-  .object({ item_ids: z.array(z.string().uuid()).min(1).max(64).optional() })
-  .strict();
-
-export async function handlePrevisRenderCreate(
-  request: Request,
-  sceneId: string,
-) {
-  try {
-    const { caller } = await createAgentApiCaller(request);
-    const input = createPrevisRenderBody.parse(await readAgentJson(request));
-    const result = await caller.mediaHub.previs.createRender({
-      id: sceneId,
-      revisionId: input.revision_id,
-      outputType: input.output_type,
-      profile: input.profile,
-      viewIds: input.view_ids,
-      frames: input.frames,
-      timelineFps: input.timeline_fps,
-      width: input.width,
-      height: input.height,
-      fps: input.fps,
-      startSeconds: input.start_seconds,
-      durationSeconds: input.duration_seconds,
-      idempotencyKey: mediaPrevisIdempotencyKeySchema
-        .optional()
-        .parse(request.headers.get("Idempotency-Key") ?? undefined),
-    });
-    return agentJson(result, 202);
-  } catch (error) {
-    return handleAgentApiError(error);
-  }
-}
 export async function handlePrevisRenderList(
   request: Request,
   sceneId: string,
@@ -101,23 +51,6 @@ export async function handlePrevisRenderItems(
         page: Number(params.get("page") ?? 1),
         pageSize: Number(params.get("page_size") ?? 64),
       }),
-    );
-  } catch (error) {
-    return handleAgentApiError(error);
-  }
-}
-export async function handlePrevisRenderChange(
-  request: Request,
-  renderId: string,
-  action: "cancel" | "retry",
-) {
-  try {
-    const { caller } = await createAgentApiCaller(request);
-    const input = changeBody.parse(await readOptionalAgentJson(request));
-    return agentJson(
-      await caller.mediaHub.previs[
-        action === "cancel" ? "cancelRender" : "retryRender"
-      ]({ renderId, itemIds: input.item_ids }),
     );
   } catch (error) {
     return handleAgentApiError(error);

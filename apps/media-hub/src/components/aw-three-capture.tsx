@@ -8,6 +8,7 @@ import {
   mediaAwThreeSceneSchema,
 } from "@acme/validators";
 
+import { awThreeRailPresets } from "~/lib/aw-three-rail-presets";
 import { useTRPC } from "~/lib/trpc";
 
 const fieldClass =
@@ -31,7 +32,14 @@ export function AwThreeCapture() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const studio = useQuery(trpc.mediaHub.image.awThreeStudio.queryOptions());
-  const [scene, setScene] = useState<MediaAwThreeScene | null>(null);
+  const [selection, setSelection] = useState<{
+    key: number;
+    scene: MediaAwThreeScene;
+    presetId?: string;
+    cameraId?: string;
+    timeSeconds?: number;
+  } | null>(null);
+  const scene = selection?.scene;
   const [error, setError] = useState("");
   const [selectedVideoId, setSelectedVideoId] = useState("");
   const [historyPage, setHistoryPage] = useState(1);
@@ -44,6 +52,7 @@ export function AwThreeCapture() {
     requestId: string;
   } | null>(null);
   const fileSelection = useRef(0);
+  const fileInput = useRef<HTMLInputElement>(null);
   const labelId = useId();
   const capture = useMutation(
     trpc.mediaHub.image.captureAwThree.mutationOptions({
@@ -134,7 +143,18 @@ export function AwThreeCapture() {
       },
     }),
   );
-  if (!studio.data) return null;
+  if (studio.isPending)
+    return <p className="mb-5 text-sm text-slate-400">正在连接 AW Three…</p>;
+  if (studio.error)
+    return (
+      <p role="alert" className="mb-5 text-sm text-amber-200">
+        {studio.error.message}
+      </p>
+    );
+  if (!studio.data)
+    return (
+      <p className="mb-5 text-sm text-slate-400">当前环境尚未配置 AW Three。</p>
+    );
   const { url, mapIds } = studio.data;
   const asset = capture.data?.asset;
   const videoPending =
@@ -150,9 +170,9 @@ export function AwThreeCapture() {
     cancelVideo.error?.message;
 
   async function loadScene(file?: File) {
-    const selection = ++fileSelection.current;
+    const key = ++fileSelection.current;
     setError("");
-    setScene(null);
+    setSelection(null);
     capture.reset();
     if (!file) return;
     if (file.size > AW_THREE_SCENE_MAX_BYTES) {
@@ -163,18 +183,22 @@ export function AwThreeCapture() {
       const parsed = mediaAwThreeSceneSchema.parse(
         JSON.parse(await file.text()),
       );
-      if (selection !== fileSelection.current) return;
+      if (key !== fileSelection.current) return;
       if (!mapIds.includes(parsed.mapId)) {
         setError("当前试点支持 HXD2B 0196、SS4-662 和邻线对向会车");
         return;
       }
-      setScene(parsed);
+      setSelection({ key, scene: parsed });
     } catch {
-      if (selection === fileSelection.current) {
+      if (key === fileSelection.current) {
         setError("请选择从 AW Three 导出的有效场景 JSON");
       }
     }
   }
+
+  const presets = awThreeRailPresets.filter(({ scene }) =>
+    mapIds.includes(scene.mapId),
+  );
 
   return (
     <section
@@ -195,8 +219,8 @@ export function AwThreeCapture() {
         </a>
       </div>
       <p className="mt-2 mb-3 text-sm text-slate-400">
-        在 AW Three 调整场景并导出场景配置。上传 JSON
-        后，选择机位和采样时刻，渲染为图片素材。
+        选择铁路预设，或在 AW Three 调整场景后导入
+        JSON。可修改机位和采样时刻，再渲染为图片素材。
         {videoAvailable.data && "也可从该时刻导出约 5 秒的运动参考。"}
       </p>
       <form
@@ -241,9 +265,45 @@ export function AwThreeCapture() {
         }}
         className="grid gap-3"
       >
+        {presets.length > 0 && (
+          <label className="grid max-w-lg gap-1.5 text-xs text-slate-400">
+            铁路预设
+            <select
+              className={fieldClass}
+              disabled={capture.isPending || createVideo.isPending}
+              value={selection?.presetId ?? ""}
+              onChange={(event) => {
+                const preset = presets.find(
+                  ({ id }) => id === event.target.value,
+                );
+                if (!preset) return;
+                if (fileInput.current) fileInput.current.value = "";
+                setError("");
+                capture.reset();
+                setSelection({
+                  key: ++fileSelection.current,
+                  scene: preset.scene,
+                  presetId: preset.id,
+                  cameraId: preset.cameraId,
+                  timeSeconds: preset.timeSeconds,
+                });
+              }}
+            >
+              <option value="" disabled>
+                选择预设
+              </option>
+              {presets.map(({ id, label }) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label className="grid max-w-lg gap-1.5 text-xs text-slate-400">
           AW Three 场景 JSON
           <input
+            ref={fileInput}
             type="file"
             accept=".json,application/json"
             disabled={capture.isPending}
@@ -251,15 +311,21 @@ export function AwThreeCapture() {
             className={fieldClass}
           />
         </label>
-        {scene && (
+        {selection && (
           <fieldset
+            key={selection.key}
             disabled={capture.isPending}
             className="grid grid-cols-2 gap-3 sm:grid-cols-[2fr_1fr_1fr_1fr]"
           >
             <label className="grid gap-1.5 text-xs text-slate-400">
               机位
-              <select name="camera" required className={fieldClass}>
-                {scene.cameras.map((camera) => (
+              <select
+                name="camera"
+                required
+                className={fieldClass}
+                defaultValue={selection.cameraId}
+              >
+                {selection.scene.cameras.map((camera) => (
                   <option key={camera.id} value={camera.id}>
                     {camera.name}
                   </option>
@@ -274,7 +340,7 @@ export function AwThreeCapture() {
                 min={0}
                 max={3600}
                 step="any"
-                defaultValue={0}
+                defaultValue={selection.timeSeconds ?? 0}
                 required
                 className={fieldClass}
               />

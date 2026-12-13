@@ -18,6 +18,7 @@ import {
   user,
 } from "@acme/db/schema";
 
+import { seedLegacyPrevis } from "./helpers/legacy-previs";
 import { closeTestServer, configureTestDockerHost } from "./helpers/postgres";
 
 const storage = vi.hoisted(() => ({
@@ -582,68 +583,21 @@ describe("Agent video edit and director REST API", () => {
   });
 
   it("applies the same short-reference limit to white-model artifacts", async () => {
-    const { handlePrevisCreate } = await import("../lib/agent-previs");
-    const { handlePrevisRenderCreate, handlePrevisRenderItems } =
-      await import("../lib/agent-previs-render");
-    const { runPrevisWorkerTick } =
-      await import("../../../../packages/api/src/router/media-hub/previs-render-worker");
-    const request = (body?: Record<string, unknown>) =>
-      new Request("http://media-hub.test/api/v1/previs", {
-        method: body ? "POST" : "GET",
-        headers: {
-          authorization: `Bearer ${agentToken}`,
-          "content-type": "application/json",
-        },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-    const sceneResponse = await handlePrevisCreate(
-      request({ title: "Reference duration fixture" }),
-    );
-    expect(sceneResponse.status).toBe(201);
-    const { scene, revision } = (await sceneResponse.json()) as {
-      scene: { id: string };
-      revision: { id: string };
-    };
     for (const [seconds, frameCount] of [
       [5, 124],
       [15, 362],
     ] as const) {
       const content = await referenceFixture(frameCount);
-      const render = await handlePrevisRenderCreate(
-        request({
-          revision_id: revision.id,
-          output_type: "video",
-          profile: "h3_reference",
-          duration_seconds: seconds,
-          width: 96,
-          height: 64,
-        }),
-        scene.id,
-      );
-      expect(render.status).toBe(202);
-      const { id } = (await render.json()) as { id: string };
-      await runPrevisWorkerTick(database, {
-        render: () =>
-          Promise.resolve({
-            content,
-            contentType: "video/mp4",
-            checksum: `sha256:${createHash("sha256").update(content).digest("hex")}`,
-            width: 96,
-            height: 64,
-            frameCount,
-            fps: 24,
-            durationSeconds: frameCount / 24,
-            metadata: {},
-          }),
-        put: () => Promise.resolve(),
-        remove: () => Promise.resolve(),
+      const { artifact } = await seedLegacyPrevis(database, ownerId, content, {
+        width: 96,
+        height: 64,
+        frame: null,
+        frameCount,
+        outputType: "video",
+        profile: "h3_reference",
+        durationSeconds: frameCount / 24,
       });
-      const result = await handlePrevisRenderItems(request(), id);
-      expect(result.status).toBe(200);
-      const { items } = (await result.json()) as {
-        items: { artifact: { id: string } }[];
-      };
-      const artifactId = items[0]!.artifact.id;
+      const artifactId = artifact.id;
       if (seconds === 5) storage.get.mockResolvedValueOnce(content);
       const response = await handleGenerate(
         referenceRequest({

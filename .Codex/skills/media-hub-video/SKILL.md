@@ -1,22 +1,22 @@
 ---
 name: media-hub-video
-description: Generate or edit Media Hub videos through its Agent API, including still-image guidance from white-model layouts and explicitly requested motion references. Use for video jobs, script-shot references, uploads, status, downloads, and edits. Use previs-workbench for white-model scene management.
+description: Generate or edit Media Hub videos through its Agent API, including still-image guidance from white-model layouts and explicitly requested motion references. Use for video jobs, script-shot references, uploads, status, downloads, and edits. Use previs-workbench for AW Three and historical white-model references.
 ---
 
 # Media Hub video
 
 Use the project's Agent API at `https://media-hub.test-xm.pumpkii.click:8880`. API 1.9 and the correct public server URL were verified in the live [OpenAPI document](https://media-hub.test-xm.pumpkii.click:8880/api/openapi) on 2026-10-15. Check the live document when an endpoint or payload is uncertain.
 
-The repository adds white-model artifact references in API `1.12.0`; these were verified locally, not on that deployment. Confirm its live OpenAPI before using the new endpoints or fields. For reusable scenes, groups, thumbnails, introductions and versioned white-model edits, use the project [previs-workbench skill](../previs-workbench/SKILL.md).
+Use the [previs-workbench skill](../previs-workbench/SKILL.md) to import AW Three references or retrieve historical white-model artifacts. Confirm the deployment's live OpenAPI before using artifact references.
 
 ## Account selection
 
 Use **Megafeis Service (`service@megafeis.com`)** for railway and locomotive projects, including SS4 cab simulations. Select `--account megafeis` before the subcommand. Use that account for the reference uploads, script, generation, status checks and downloads so the assets and jobs stay under the same owner.
 
-| Account option | Agent identity | Environment variable | macOS Keychain service |
-| --- | --- | --- | --- |
-| `--account megafeis` | `service@megafeis.com` | `MEDIA_HUB_MEGAFEIS_AGENT_TOKEN` | `media-hub-agent-token-megafeis` |
-| `--account server` (default) | `server@growup.com` | `MEDIA_HUB_SERVER_AGENT_TOKEN` | `media-hub-agent-token-server-growup` |
+| Account option               | Agent identity         | Environment variable             | macOS Keychain service                |
+| ---------------------------- | ---------------------- | -------------------------------- | ------------------------------------- |
+| `--account megafeis`         | `service@megafeis.com` | `MEDIA_HUB_MEGAFEIS_AGENT_TOKEN` | `media-hub-agent-token-megafeis`      |
+| `--account server` (default) | `server@growup.com`    | `MEDIA_HUB_SERVER_AGENT_TOKEN`   | `media-hub-agent-token-server-growup` |
 
 ```bash
 python3 .Codex/skills/media-hub-video/scripts/media_hub_video.py --account megafeis profiles
@@ -48,7 +48,7 @@ For a new batch that repeats the same workflow, review one representative take b
 
 Use one script as the ordered shot plan. Use `first_frame_asset_id` for still guidance. On deployments with the white-model artifact API, use `reference_artifact_id` for shots that need a motion reference. These fields are mutually exclusive. When the batch includes motion-reference shots, call `generate-shots` with `continuity_mode: independent` and optionally `shot_ids`. A mixed request's `generation_profile` controls the base shots. A reference-only request can omit it to use the configured reference workflow. Assemble reviewed takes through the normal script flow.
 
-For external clips or an older deployment without artifact references, retain the standalone upload/reference workflow and attach successful takes with `assemble SCRIPT_ID --source-job-id JOB_1 --source-job-id JOB_2` in script order. The Crucible white-model worker currently uses CPU/Chromium.
+For external clips or an older deployment without artifact references, use the standalone upload/reference workflow and attach successful takes with `assemble SCRIPT_ID --source-job-id JOB_1 --source-job-id JOB_2` in script order.
 
 Example: ordinary opening → previs-controlled interaction → ordinary ending. Review shared character appearance, lighting, action endpoints and soundtrack across cuts. The current reference path supplies proxy motion and new native audio; it does not inherit a preceding shot's native AV context. Do not claim speaker continuity solely because clips were concatenated.
 

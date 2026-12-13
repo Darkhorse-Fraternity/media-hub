@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import {
-  handlePrevisRevisionCreate,
   handlePrevisRevisionList,
+  handleRetiredPrevisWrite,
 } from "~/lib/agent-previs";
 
 export const Route = createFileRoute("/api/v1/previs/$sceneId/revisions")({
@@ -10,8 +10,7 @@ export const Route = createFileRoute("/api/v1/previs/$sceneId/revisions")({
     handlers: {
       GET: ({ request, params }) =>
         handlePrevisRevisionList(request, params.sceneId),
-      POST: ({ request, params }) =>
-        handlePrevisRevisionCreate(request, params.sceneId),
+      POST: handleRetiredPrevisWrite,
     },
   },
 });

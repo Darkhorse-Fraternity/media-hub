@@ -40,7 +40,7 @@ export function MediaHubAccountMenu({
             to="/previs"
             className="rounded-lg px-3 py-2 text-sm text-slate-300 hover:bg-slate-800 hover:text-sky-200"
           >
-            白模工作台
+            白模参考
           </Link>
           <Link
             to="/"
