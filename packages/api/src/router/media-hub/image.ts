@@ -9,12 +9,18 @@ import {
 } from "@acme/db/schema";
 import {
   createMediaImageJobSchema,
+  mediaAwThreeCaptureSchema,
   mediaImageIdSchema,
   mediaImageListSchema,
   prepareMediaImageVideoInputsSchema,
 } from "@acme/validators";
 
 import { protectedProcedure } from "../../trpc";
+import {
+  captureAwThree,
+  getAwThreeStudio,
+  listAwThreeSources,
+} from "./aw-three";
 import { requireOwnedImageAssets } from "./image-access";
 import {
   cancelMediaImageJob,
@@ -28,6 +34,20 @@ startMediaImageScheduler();
 
 export const mediaImageRouter = {
   providerHealth: protectedProcedure.query(() => getMediaImageProviderHealth()),
+
+  awThreeStudio: protectedProcedure.query(() => getAwThreeStudio()),
+
+  captureAwThree: protectedProcedure
+    .input(mediaAwThreeCaptureSchema)
+    .mutation(({ ctx, input }) =>
+      captureAwThree(ctx.db, ctx.session.user.id, input),
+    ),
+
+  awThreeSources: protectedProcedure
+    .input(mediaImageIdSchema)
+    .query(({ ctx, input }) =>
+      listAwThreeSources(ctx.db, ctx.session.user.id, input.id),
+    ),
 
   create: protectedProcedure
     .input(createMediaImageJobSchema)

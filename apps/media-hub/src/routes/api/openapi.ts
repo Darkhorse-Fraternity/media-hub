@@ -565,7 +565,13 @@ function openApiDocument(request: Request) {
               type: "string",
               maxLength: 200,
               description:
-                "Override the base workflow in a mixed batch. Reference shots use the configured reference workflow. For a reference-only request this may override that reference workflow; when omitted, the configured reference workflow is used independently of the script's base default.",
+                "Override the base workflow in a mixed batch. In a reference-only batch, this is also accepted as a reference workflow override.",
+            },
+            reference_generation_profile: {
+              type: "string",
+              maxLength: 200,
+              description:
+                "Override the workflow for shots with a reference video. It must advertise supportsReferenceVideo. Without an override, the available FastH3 Omni 8-step workflow is preferred.",
             },
             continuity_mode: {
               type: "string",
@@ -742,7 +748,7 @@ function openApiDocument(request: Request) {
           summary:
             "List available H3 generation workflows and the admin default",
           description:
-            "Includes base profiles and profiles advertising supportsReferenceVideo. default_reference_generation_profile selects the configured Ref2VA workflow. reference_video_constraints reports the uploaded clip and output duration limits separately. Older providers without the capability are rejected with 412.",
+            "Includes base generation and video-reference workflows. default_reference_generation_profile prefers FastH3 Omni 8-step when available and otherwise uses the configured reference fallback. reference_video_constraints reports the uploaded clip and output duration limits separately.",
           responses: {
             "200": { description: "H3 generation profiles" },
             ...errorResponses,
@@ -769,6 +775,79 @@ function openApiDocument(request: Request) {
           ],
           responses: {
             "200": { description: "Private image assets" },
+            ...errorResponses,
+          },
+        },
+      },
+      "/api/v1/image-assets/aw-three": {
+        get: {
+          operationId: "listAwThreeImageSources",
+          summary: "Read up to 25 recent AW Three captures for an owned image",
+          parameters: [
+            {
+              name: "asset_id",
+              in: "query",
+              required: true,
+              schema: { type: "string", format: "uuid" },
+            },
+          ],
+          responses: {
+            "200": {
+              description: "Asset checksum and saved capture snapshots",
+            },
+            ...errorResponses,
+          },
+        },
+        post: {
+          operationId: "captureAwThreeImage",
+          summary:
+            "Render and register an AW Three PNG in the private image library",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["scene", "camera_id"],
+                  properties: {
+                    scene: {
+                      type: "object",
+                      description:
+                        "SceneConfig JSON exported from AW Three. The pilot accepts hxd2b-0196, ss4-662 and rail-forward-meet.",
+                      additionalProperties: true,
+                    },
+                    camera_id: { type: "string" },
+                    width: {
+                      type: "integer",
+                      minimum: 320,
+                      maximum: 1920,
+                      default: 896,
+                    },
+                    height: {
+                      type: "integer",
+                      minimum: 240,
+                      maximum: 1920,
+                      default: 512,
+                    },
+                    time_seconds: {
+                      type: "number",
+                      minimum: 0,
+                      maximum: 3600,
+                      default: 0,
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "201": {
+              description:
+                "Owned image_asset_id, PNG SHA-256 checksum and AW Three capture source, including the observed release and fingerprints when available. Use the asset ID as previs_asset_id.",
+            },
+            "502": { description: "AW Three render or response error" },
+            "504": { description: "AW Three request timed out" },
             ...errorResponses,
           },
         },

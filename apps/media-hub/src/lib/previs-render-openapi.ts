@@ -58,6 +58,33 @@ export const previsRenderOpenApiSchemas = {
     description:
       "Owned successful PNGs in this batch. Repeated imports reuse the same image asset ID, restoring a hidden asset if necessary; never create an AI image job.",
   },
+  AwThreeCreateVideoExport: {
+    type: "object",
+    additionalProperties: false,
+    required: ["scene", "camera_id"],
+    properties: {
+      scene: {
+        type: "object",
+        description: "AW Three SceneConfig exported by the workbench",
+      },
+      camera_id: { type: "string" },
+      start_seconds: { type: "number", minimum: 0, maximum: 3600, default: 0 },
+      width: {
+        type: "integer",
+        minimum: 64,
+        maximum: 1344,
+        multipleOf: 2,
+        default: 1344,
+      },
+      height: {
+        type: "integer",
+        minimum: 64,
+        maximum: 1344,
+        multipleOf: 2,
+        default: 768,
+      },
+    },
+  },
 };
 export function previsRenderOpenApiPaths(
   errors: Record<string, { description: string }>,
@@ -81,6 +108,12 @@ export function previsRenderOpenApiPaths(
     },
   ];
   const security = [{ bearerAuth: [] }];
+  const idempotencyKey = {
+    name: "Idempotency-Key",
+    in: "header",
+    required: true,
+    schema: { type: "string", maxLength: 128 },
+  };
   const body = (name: string) => ({
     required: true,
     content: {
@@ -110,6 +143,63 @@ export function previsRenderOpenApiPaths(
     },
   });
   return {
+    "/api/v1/aw-three-video-exports": {
+      get: base(
+        "listAwThreeVideoExports",
+        "List the signed-in owner's motion reference exports",
+        [
+          paging[0],
+          {
+            name: "page_size",
+            in: "query",
+            schema: { type: "integer", minimum: 1, maximum: 100, default: 20 },
+          },
+          {
+            name: "status",
+            in: "query",
+            schema: {
+              type: "string",
+              enum: ["queued", "running", "succeeded", "failed", "canceled"],
+            },
+          },
+        ],
+        "{items, page, pageSize, hasMore}",
+      ),
+      post: {
+        ...base(
+          "createAwThreeVideoExport",
+          "Queue a 124-frame AW Three H3 motion reference",
+          [idempotencyKey],
+          "Owner-scoped export and progress",
+          "202",
+        ),
+        requestBody: body("AwThreeCreateVideoExport"),
+      },
+    },
+    "/api/v1/aw-three-video-exports/{exportId}": {
+      get: base(
+        "getAwThreeVideoExport",
+        "Read export progress and the owned H3 reference artifact",
+        [param("exportId")],
+        "Export status; artifact.id is available after verification",
+      ),
+      delete: base(
+        "cancelAwThreeVideoExport",
+        "Request cancellation of an unfinished export",
+        [param("exportId")],
+        "Export state or cancellation request",
+        "202",
+      ),
+    },
+    "/api/v1/aw-three-video-exports/{exportId}/retry": {
+      post: base(
+        "retryAwThreeVideoExport",
+        "Queue a new attempt using the failed or canceled export's pinned scene",
+        [param("exportId"), idempotencyKey],
+        "New export; the original remains addressable",
+        "202",
+      ),
+    },
     "/api/v1/previs/{sceneId}/renders": {
       get: {
         ...base(

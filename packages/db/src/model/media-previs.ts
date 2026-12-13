@@ -298,3 +298,69 @@ export const mediaPrevisArtifact = pgTable(
     uniqueIndex("media_previs_artifact_storage_uidx").on(table.storageKey),
   ],
 );
+
+export interface MediaAwThreeVideoRequest {
+  scene: Record<string, unknown>;
+  sceneSha256: string;
+  projectId: string;
+  mapId: string;
+  mapVersion: string;
+  cameraId: string;
+  startSeconds: number;
+  width: number;
+  height: number;
+  fps: number;
+  frameCount: number;
+}
+
+export interface MediaAwThreeVideoOutput {
+  storageKey: string;
+  checksum: string;
+  sizeBytes: number;
+  width: number;
+  height: number;
+  fps: number;
+  frameCount: number;
+  durationSeconds: number;
+  rendererRelease: string;
+  rendererSha256: string;
+  assetsSha256: string;
+  chromiumVersion?: string;
+  backend?: string;
+}
+
+export const mediaAwThreeVideoExport = pgTable(
+  "media_aw_three_video_export",
+  {
+    id: text("id").primaryKey(),
+    ownerUserId: text("owner_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    idempotencyKey: text("idempotency_key").notNull(),
+    requestHash: text("request_hash").notNull(),
+    request: jsonb("request").$type<MediaAwThreeVideoRequest>().notNull(),
+    remoteId: text("remote_id"),
+    status: text("status")
+      .$type<"queued" | "running" | "succeeded" | "failed" | "canceled">()
+      .notNull()
+      .default("queued"),
+    framesRendered: integer("frames_rendered").notNull().default(0),
+    output: jsonb("output").$type<MediaAwThreeVideoOutput>(),
+    error: text("error"),
+    cancelRequestedAt: timestamp("cancel_requested_at"),
+    nextCheckAt: timestamp("next_check_at").notNull().defaultNow(),
+    leaseId: text("lease_id"),
+    leaseExpiresAt: timestamp("lease_expires_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("media_aw_three_video_export_owner_key_uidx").on(
+      table.ownerUserId,
+      table.idempotencyKey,
+    ),
+    index("media_aw_three_video_export_pending_idx")
+      .on(table.nextCheckAt)
+      .where(sql`${table.status} in ('queued', 'running')`),
+  ],
+);

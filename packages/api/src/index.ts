@@ -13,6 +13,8 @@ export {
 export { fetchAndSaveStats } from "./router/media-hub/stats-fetcher";
 export { sendDailyReport } from "./router/media-hub/daily-report";
 export { authenticateMediaHubAgentToken } from "./router/media-hub/api-token";
+export { registerWhiteModelPng } from "./router/media-hub/white-model-png";
+export { findOwnedPrevisDownload } from "./router/media-hub/previs-video-reference";
 export {
   createImageBatch,
   getImageBatch,

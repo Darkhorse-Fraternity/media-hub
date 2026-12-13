@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 
 import {
@@ -11,6 +12,7 @@ import {
   AlertDialogTrigger,
 } from "@acme/ui/alert-dialog";
 import {
+  matchesH3ReferenceAspect,
   MEDIA_H3_REFERENCE_VIDEO_MAX_FRAMES,
   MEDIA_H3_SCRIPT_SHOT_SECONDS,
   MEDIA_H3_SCRIPT_TARGET_DURATIONS,
@@ -30,7 +32,21 @@ import {
 } from "~/components/media-hub-login";
 import { useVideoScriptStudio } from "~/hooks/use-video-script-studio";
 import { resolutionOptions } from "~/lib/generation-resolution";
+import { useTRPC } from "~/lib/trpc";
 import { emptyShot } from "~/lib/video-script-studio-state";
+
+const referenceModelNames = new Map([
+  ["platform-fasth3-omni-ref-v1", "FastH3 Omni"],
+  ["platform-h3-ref2va-edit-v1", "H3 Ref2VA"],
+]);
+
+function referenceModelLabel(profile: {
+  id: string;
+  minimumSteps: number | null;
+}) {
+  const name = referenceModelNames.get(profile.id) ?? profile.id;
+  return profile.minimumSteps ? `${name} · ${profile.minimumSteps} 步` : name;
+}
 
 export function DirectorWorkspace({
   initialScriptId,
@@ -119,6 +135,9 @@ function AuthenticatedVideoScriptStudio({
     bridgeMutation,
     generating,
     generationProfiles,
+    referenceProfiles,
+    referenceProfile,
+    setReferenceProfile,
     assets,
     totalDuration,
     scriptIssues,
@@ -144,6 +163,21 @@ function AuthenticatedVideoScriptStudio({
     deleteScript,
     bridgeLastFrame,
   } = useVideoScriptStudio(initialScriptId, imageAssetIds);
+  const trpc = useTRPC();
+  const awThreeVideoQuery = useQuery(
+    trpc.mediaHub.previs.awThreeVideos.queryOptions(
+      { status: "succeeded", pageSize: 100 },
+      { enabled: shots.length > 0 },
+    ),
+  );
+  const awThreeVideos = awThreeVideoQuery.data?.items ?? [];
+  const hasReferenceShots = shots.some((shot) => shot.referenceArtifactId);
+  const hasBaseShots =
+    !hasReferenceShots || shots.some((shot) => !shot.referenceArtifactId);
+  const defaultReferenceModel = referenceProfiles.find(
+    (profile) =>
+      profile.id === healthQuery.data?.defaultReferenceGenerationProfile,
+  );
   const [focusedShotId, setFocusedShotId] = useState<string | null>(null);
   const focusedShot =
     shots.find((shot) => shot.id === focusedShotId) ?? shots[0];
@@ -895,48 +929,86 @@ function AuthenticatedVideoScriptStudio({
                     ))}
                   </select>
                 </label>
-                <label className="block text-xs text-slate-500">
-                  默认工作流
-                  <select
-                    value={defaultProfile}
-                    onChange={(event) => {
-                      setDefaultProfile(event.target.value);
-                      resetContinuityMode();
-                      markDirty();
-                    }}
-                    className="mt-2 w-full border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
-                  >
-                    <option value="">
-                      管理员默认 ·{" "}
-                      {healthQuery.data?.defaultGenerationProfile ?? "读取中"}
-                    </option>
-                    {generationProfiles.map((profile) => (
-                      <option key={profile.id} value={profile.id}>
-                        {profile.id}
-                        {profile.minimumSteps
-                          ? ` · ${profile.minimumSteps} 步`
-                          : ""}
-                        {profile.supportsNativeAVContinuation
-                          ? " · 原生音视频衔接"
-                          : ""}
+                {hasBaseShots && (
+                  <label className="block text-xs text-slate-500">
+                    图文生成模型
+                    <select
+                      value={defaultProfile}
+                      onChange={(event) => {
+                        setDefaultProfile(event.target.value);
+                        resetContinuityMode();
+                        markDirty();
+                      }}
+                      className="mt-2 w-full border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                    >
+                      <option value="">
+                        管理员默认 ·{" "}
+                        {healthQuery.data?.defaultGenerationProfile ?? "读取中"}
                       </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block text-xs text-slate-500">
-                  生成质量
-                  <select
-                    value={qualityPreset}
-                    onChange={(event) =>
-                      setQualityPreset(event.target.value as QualityPreset)
-                    }
-                    className="mt-2 w-full border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
-                  >
-                    <option value="fast">快速</option>
-                    <option value="balanced">均衡</option>
-                    <option value="quality">高质量</option>
-                  </select>
-                </label>
+                      {generationProfiles.map((profile) => (
+                        <option key={profile.id} value={profile.id}>
+                          {profile.id}
+                          {profile.minimumSteps
+                            ? ` · ${profile.minimumSteps} 步`
+                            : ""}
+                          {profile.supportsNativeAVContinuation
+                            ? " · 原生音视频衔接"
+                            : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {hasReferenceShots && (
+                  <label className="block text-xs text-slate-500">
+                    参考视频模型
+                    <select
+                      value={referenceProfile}
+                      disabled={referenceProfiles.length === 0}
+                      onChange={(event) =>
+                        setReferenceProfile(event.target.value)
+                      }
+                      className="mt-2 w-full border border-slate-700 bg-slate-950 px-3 py-2 text-sm disabled:opacity-50"
+                    >
+                      <option value="">
+                        {defaultReferenceModel
+                          ? `默认 · ${referenceModelLabel(defaultReferenceModel)}`
+                          : healthQuery.isPending
+                            ? "读取中"
+                            : "无可用的参考视频模型"}
+                      </option>
+                      {referenceProfile &&
+                        !referenceProfiles.some(
+                          (profile) => profile.id === referenceProfile,
+                        ) && (
+                          <option value={referenceProfile} disabled>
+                            所选模型暂不可用
+                          </option>
+                        )}
+                      {referenceProfiles.map((profile) => (
+                        <option key={profile.id} value={profile.id}>
+                          {referenceModelLabel(profile)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {hasBaseShots && (
+                  <label className="block text-xs text-slate-500">
+                    生成质量
+                    <select
+                      value={qualityPreset}
+                      onChange={(event) =>
+                        setQualityPreset(event.target.value as QualityPreset)
+                      }
+                      className="mt-2 w-full border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                    >
+                      <option value="fast">快速</option>
+                      <option value="balanced">均衡</option>
+                      <option value="quality">高质量</option>
+                    </select>
+                  </label>
+                )}
                 <label className="block text-xs text-slate-500">
                   镜头衔接
                   <select
@@ -1112,6 +1184,45 @@ function AuthenticatedVideoScriptStudio({
                     运动参考（选填，最多 {MEDIA_H3_REFERENCE_VIDEO_MAX_FRAMES}{" "}
                     帧，约 5 秒，与首帧二选一）
                   </span>
+                  {awThreeVideos.length > 0 && (
+                    <select
+                      aria-label={`${shot.title} AW Three 运动参考`}
+                      value={
+                        awThreeVideos.some(
+                          (job) => job.id === shot.referenceArtifactId,
+                        )
+                          ? shot.referenceArtifactId
+                          : ""
+                      }
+                      onChange={(event) => {
+                        if (event.target.value)
+                          updateShot(shot.id, {
+                            referenceArtifactId: event.target.value,
+                            firstFrameAssetId: undefined,
+                          });
+                      }}
+                      className="mt-1 w-full border border-slate-800 bg-slate-950 px-2 py-2 text-xs text-slate-300"
+                    >
+                      <option value="">选择已完成的 AW Three 导出</option>
+                      {awThreeVideos.map((job) => {
+                        const matches = matchesH3ReferenceAspect(job, {
+                          width,
+                          height,
+                        });
+                        return (
+                          <option
+                            key={job.id}
+                            value={job.id}
+                            disabled={!matches}
+                          >
+                            {job.cameraId} · {job.startSeconds} 秒 · {job.width}
+                            ×{job.height} · {job.id.slice(0, 8)}
+                            {matches ? "" : " · 画幅不匹配"}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  )}
                   <input
                     aria-label={`${shot.title} 白模视频产物 ID`}
                     value={shot.referenceArtifactId ?? ""}

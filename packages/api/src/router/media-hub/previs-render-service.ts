@@ -73,7 +73,7 @@ export async function ownedPrevisRender(
   return render;
 }
 
-export async function ownedPrevisArtifact(
+export async function findOwnedPrevisArtifact(
   database: Reader,
   owner: string,
   artifactId: string,
@@ -101,6 +101,15 @@ export async function ownedPrevisArtifact(
       ),
     )
     .limit(1);
+  return row ?? null;
+}
+
+export async function ownedPrevisArtifact(
+  database: Reader,
+  owner: string,
+  artifactId: string,
+) {
+  const row = await findOwnedPrevisArtifact(database, owner, artifactId);
   if (!row) throw missing();
   return row;
 }

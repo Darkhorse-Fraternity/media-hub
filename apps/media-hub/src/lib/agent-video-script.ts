@@ -93,6 +93,7 @@ export const generateScriptBody = z.object({
   shot_ids: z.array(z.string().trim().min(1)).max(12).default([]),
   quality_preset: z.enum(["fast", "balanced", "quality"]).default("balanced"),
   generation_profile: z.string().trim().min(1).max(200).optional(),
+  reference_generation_profile: z.string().trim().min(1).max(200).optional(),
   continuity_mode: z.enum(["independent", "native_av"]).optional(),
 });
 

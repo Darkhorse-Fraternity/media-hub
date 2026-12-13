@@ -49,10 +49,12 @@ import {
   validateH3GenerationPrompt,
   validateH3ReferencePrompt,
 } from "./h3-generation-config";
-import { requireH3Profile } from "./h3-profile";
+import { requireH3Profile, requireH3ReferenceProfile } from "./h3-profile";
 import { queueMediaImageJob } from "./image-job-service";
-import { ownedPrevisArtifact } from "./previs-render-service";
-import { inspectPrevisReferenceVideo } from "./previs-video-reference";
+import {
+  inspectPrevisReferenceVideo,
+  ownedMotionReferenceArtifact,
+} from "./previs-video-reference";
 import { resolveMediaSystemSetting } from "./system-settings";
 import { extractMediaGenerationLastFrame } from "./video-frame";
 import { createScriptAnimatic } from "./video-script-animatic";
@@ -136,19 +138,11 @@ async function requireOwnedFirstFrameAssets(
 ) {
   for (const shot of shots) {
     if (shot.referenceArtifactId) {
-      const { artifact, item } = await ownedPrevisArtifact(
+      await ownedMotionReferenceArtifact(
         database,
         userId,
         shot.referenceArtifactId,
       );
-      if (
-        artifact.contentType !== "video/mp4" ||
-        item.spec.profile !== "h3_reference"
-      )
-        throw new TRPCError({
-          code: "PRECONDITION_FAILED",
-          message: "镜头需要 H3 参考视频产物",
-        });
     }
   }
   const ids = [
@@ -795,15 +789,30 @@ export const mediaVideoScriptRouter = {
           code: "PRECONDITION_FAILED",
           message: "白模参考镜头请使用独立模式，生成后再合成",
         });
-      const profileId =
-        input.h3Profile ??
-        (onlyReferences
-          ? settings.h3EditProfile
-          : (script.defaultProfile ?? settings.h3GenerationProfile));
-      const profile = await requireH3Profile(
-        profileId,
-        onlyReferences ? "reference" : "generate",
-      );
+      if (input.h3ReferenceProfile && !hasReferences) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "只有白模视频参考镜头可以选择参考视频模型",
+        });
+      }
+      const profile = onlyReferences
+        ? await requireH3ReferenceProfile(
+            input.h3ReferenceProfile ?? input.h3Profile,
+            settings.h3EditProfile,
+          )
+        : await requireH3Profile(
+            input.h3Profile ??
+              script.defaultProfile ??
+              settings.h3GenerationProfile,
+            "generate",
+          );
+      const referenceProfile =
+        hasReferences && !onlyReferences
+          ? await requireH3ReferenceProfile(
+              input.h3ReferenceProfile,
+              settings.h3EditProfile,
+            )
+          : profile;
       const nativeAV =
         !hasReferences &&
         (input.continuityMode === "native_av" ||
@@ -864,14 +873,9 @@ export const mediaVideoScriptRouter = {
                 script,
               )
             : null;
-          const shotProfileId =
-            shot.referenceArtifactId && !onlyReferences
-              ? settings.h3EditProfile
-              : profileId;
-          const shotProfile =
-            shot.referenceArtifactId && !onlyReferences
-              ? await requireH3Profile(shotProfileId, "reference")
-              : profile;
+          const shotProfile = shot.referenceArtifactId
+            ? referenceProfile
+            : profile;
           const shotIndex = script.shots.findIndex(
             (candidate) => candidate.id === shot.id,
           );
@@ -931,7 +935,7 @@ export const mediaVideoScriptRouter = {
               shotProfile.minimumSteps ?? 1,
             ),
             seed: randomInt(0, 2_147_483_643),
-            profile: shotProfileId,
+            profile: shotProfile.id,
             status: "queued",
             createdBy: ctx.session.user.id,
             createdAt: now,
