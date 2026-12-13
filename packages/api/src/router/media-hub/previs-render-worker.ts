@@ -15,7 +15,10 @@ import { deleteMediaHubObject, putMediaHubObject } from "@acme/storage";
 
 import type { PrevisEngineOutput } from "./previs-render-engine";
 import { renderPrevisItem } from "./previs-render-engine";
-import { queuePrevisThumbnail } from "./previs-render-service";
+import {
+  isLegacyPrevisWritable,
+  queuePrevisThumbnail,
+} from "./previs-render-service";
 import { isMediaGenerationWorkerEnabled } from "./worker-config";
 
 type Database = typeof applicationDb;
@@ -358,7 +361,11 @@ export function startPrevisScheduler() {
     if (busy || process.env.MEDIA_HUB_PREVIS_ENABLED === "false") return;
     busy = true;
     void (async () => {
-      if (!(await runPrevisWorkerTick(db)) && (await queuePrevisThumbnail(db)))
+      if (
+        !(await runPrevisWorkerTick(db)) &&
+        isLegacyPrevisWritable() &&
+        (await queuePrevisThumbnail(db))
+      )
         await runPrevisWorkerTick(db);
     })()
       .catch((error) => console.error("白模执行队列错误", error))

@@ -15,11 +15,13 @@ const button =
 
 export function PrevisGroupControls({
   groups,
+  writable,
   value,
   onChange,
   onMessage,
 }: {
   groups: Groups;
+  writable: boolean;
   value: string;
   onChange: (id: string) => void;
   onMessage: (message: string) => void;
@@ -84,7 +86,13 @@ export function PrevisGroupControls({
           ))}
         </select>
       </label>
-      <details className="rounded-lg border border-slate-800 p-3 text-xs text-slate-400">
+      <details
+        className={
+          writable
+            ? "rounded-lg border border-slate-800 p-3 text-xs text-slate-400"
+            : "hidden"
+        }
+      >
         <summary className="cursor-pointer">管理分组</summary>
         <form
           className="mt-3 grid gap-2"
@@ -158,6 +166,7 @@ export function PrevisSceneMetadata({
   groups,
   metadataDirtyRef,
   pending,
+  writable,
   onSave,
   onMessage,
 }: {
@@ -165,6 +174,7 @@ export function PrevisSceneMetadata({
   groups: Groups;
   metadataDirtyRef: { current: boolean };
   pending: boolean;
+  writable: boolean;
   onSave: (changes: {
     description?: string;
     groupId?: string | null;
@@ -178,7 +188,7 @@ export function PrevisSceneMetadata({
   const groupId = groupDraft ?? scene.groupId ?? "";
   const descriptionChanged = description !== scene.description;
   const groupChanged = groupId !== (scene.groupId ?? "");
-  const dirty = descriptionChanged || groupChanged;
+  const dirty = writable && (descriptionChanged || groupChanged);
   useLayoutEffect(() => {
     metadataDirtyRef.current = dirty;
     return () => {
@@ -214,7 +224,7 @@ export function PrevisSceneMetadata({
           />
         ) : (
           <div className="grid aspect-video place-items-center rounded-lg border border-dashed border-slate-700 text-xs text-slate-500">
-            等待生成缩略图
+            {writable ? "等待生成缩略图" : "无历史缩略图"}
           </div>
         )}
         <p className="mt-2 text-xs text-slate-500">
@@ -222,12 +232,15 @@ export function PrevisSceneMetadata({
             ? "已选用自定义封面"
             : scene.thumbnailRevisionId === scene.headRevisionId
               ? "当前版本 · 自动缩略图"
-              : "自动缩略图待更新"}
+              : writable
+                ? "自动缩略图待更新"
+                : "历史缩略图"}
         </p>
         {scene.thumbnailMode === "manual" ? (
           <button
             className={`${button} mt-2 w-full text-xs`}
-            disabled={pending}
+            hidden={!writable}
+            disabled={!writable || pending}
             onClick={() => void onSave({ thumbnailArtifactId: null })}
           >
             使用自动缩略图
@@ -235,7 +248,8 @@ export function PrevisSceneMetadata({
         ) : (
           <button
             className={`${button} mt-2 w-full text-xs`}
-            disabled={thumbnail.isPending || !!scene.archivedAt}
+            hidden={!writable}
+            disabled={!writable || thumbnail.isPending || !!scene.archivedAt}
             onClick={() => thumbnail.mutate({ id: scene.id })}
           >
             生成或重试缩略图
@@ -268,7 +282,8 @@ export function PrevisSceneMetadata({
             className={`${field} min-h-24 resize-y`}
             placeholder="说明场景用途、适用镜头和复用方式"
             maxLength={2000}
-            value={description}
+            readOnly={!writable}
+            value={writable ? description : scene.description}
             onChange={(event) => setDescriptionDraft(event.target.value)}
           />
         </label>
@@ -278,7 +293,8 @@ export function PrevisSceneMetadata({
             <select
               aria-label="场景所属分组"
               className={field}
-              value={groupId}
+              disabled={!writable}
+              value={writable ? groupId : (scene.groupId ?? "")}
               onChange={(event) => setGroupDraft(event.target.value)}
             >
               <option value="">未分组</option>
@@ -289,7 +305,11 @@ export function PrevisSceneMetadata({
               ))}
             </select>
           </label>
-          <button className={button} disabled={pending || !dirty}>
+          <button
+            className={button}
+            hidden={!writable}
+            disabled={pending || !dirty}
+          >
             保存简介与分组
           </button>
         </div>

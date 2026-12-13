@@ -196,6 +196,8 @@ function AuthenticatedPrevis() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<"active" | "archived" | "all">("active");
   const [message, setMessage] = useState("");
+  const legacy = useQuery(trpc.mediaHub.previs.legacyWritable.queryOptions());
+  const legacyWritable = legacy.data === true;
   const groups = useQuery(trpc.mediaHub.previs.groups.queryOptions());
   const scenes = useQuery({
     ...trpc.mediaHub.previs.list.queryOptions({
@@ -210,6 +212,7 @@ function AuthenticatedPrevis() {
             : groupFilter,
     }),
     refetchInterval: (query) =>
+      legacyWritable &&
       query.state.data?.items.some(
         (scene) =>
           scene.thumbnailMode === "auto" &&
@@ -223,6 +226,7 @@ function AuthenticatedPrevis() {
     ...trpc.mediaHub.previs.get.queryOptions({ id: sceneId }),
     enabled: !!sceneId,
     refetchInterval: (query) =>
+      legacyWritable &&
       query.state.data?.scene.thumbnailMode === "auto" &&
       query.state.data.scene.thumbnailRevisionId !==
         query.state.data.scene.headRevisionId &&
@@ -321,7 +325,7 @@ function AuthenticatedPrevis() {
                 { onSuccess: openNewScene },
               );
             }}
-            className="grid gap-2"
+            className={legacyWritable ? "grid gap-2" : "hidden"}
           >
             <Field label="场景名称">
               <input
@@ -348,6 +352,7 @@ function AuthenticatedPrevis() {
           </form>
           <PrevisGroupControls
             groups={groups.data?.items ?? []}
+            writable={legacyWritable}
             value={groupFilter}
             onChange={setGroupFilter}
             onMessage={setMessage}
@@ -407,7 +412,7 @@ function AuthenticatedPrevis() {
                   />
                 ) : (
                   <span className="mb-2 grid aspect-video place-items-center rounded border border-dashed border-slate-700 text-xs text-slate-500">
-                    待生成缩略图
+                    {legacyWritable ? "待生成缩略图" : "无历史缩略图"}
                   </span>
                 )}
                 <span className="block truncate text-sm font-medium">
@@ -428,7 +433,9 @@ function AuthenticatedPrevis() {
           </div>
           {scenes.data?.items.length === 0 && (
             <p className="mt-4 text-sm leading-6 text-slate-400">
-              还没有场景。创建一个场景，开始摆放主体和相机。
+              {legacyWritable
+                ? "还没有旧白模场景。可以新建场景或使用 AW Three。"
+                : "没有匹配的旧白模场景。"}
             </p>
           )}
           {scenes.data && scenes.data.total > 100 && (
@@ -439,6 +446,11 @@ function AuthenticatedPrevis() {
         </aside>
         <section className="min-w-0 p-4 lg:p-6">
           <AwThreeCapture />
+          {legacy.data === false && (
+            <p className="mb-4 text-sm text-slate-400">
+              旧白模场景已切为只读，可查看版本、下载历史文件并继续引用产物。
+            </p>
+          )}
           {message && (
             <p
               role="status"
@@ -451,7 +463,7 @@ function AuthenticatedPrevis() {
           {sceneId && !doc && (
             <p className="p-10 text-slate-400">正在读取场景版本…</p>
           )}
-          {!sceneId && (
+          {!sceneId && legacyWritable && (
             <div className="grid min-h-[65vh] place-items-center text-center">
               <div>
                 <div className="mx-auto mb-5 grid h-20 w-20 rotate-12 place-items-center rounded-2xl border border-slate-600 text-4xl text-sky-200">
@@ -472,6 +484,7 @@ function AuthenticatedPrevis() {
                     key={`${sceneId}:${selected.data.scene.title}`}
                     aria-label="修改场景名称"
                     defaultValue={selected.data.scene.title}
+                    readOnly={!legacyWritable}
                     maxLength={200}
                     onBlur={(event) => {
                       const value = event.target.value.trim();
@@ -492,7 +505,9 @@ function AuthenticatedPrevis() {
                     {selected.data.scene.archivedAt ? " · 已归档" : ""}
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div
+                  className={legacyWritable ? "flex flex-wrap gap-2" : "hidden"}
+                >
                   <button
                     className={buttonClass}
                     onClick={() =>
@@ -543,6 +558,7 @@ function AuthenticatedPrevis() {
                 groups={groups.data?.items ?? []}
                 metadataDirtyRef={metadataDirtyRef}
                 pending={update.isPending}
+                writable={legacyWritable}
                 onSave={(changes) =>
                   update
                     .mutateAsync({
@@ -561,6 +577,7 @@ function AuthenticatedPrevis() {
                 key={`${doc.scene.id}:${doc.revision.id}`}
                 document={{ ...doc, scene: selected.data.scene }}
                 draftDirty={draftDirty}
+                writable={legacyWritable}
                 onSaved={async (result) => {
                   queryClient.setQueryData(
                     trpc.mediaHub.previs.revision.queryOptions({
@@ -626,6 +643,7 @@ function AuthenticatedPrevis() {
                 revisionId={doc.revision.id}
                 views={mediaPrevisViewsSchema.parse(doc.revision.views)}
                 archived={!!selected.data.scene.archivedAt}
+                writable={legacyWritable}
                 onMessage={setMessage}
               />
             </>
@@ -639,11 +657,13 @@ function AuthenticatedPrevis() {
 function RevisionEditor({
   document: doc,
   draftDirty,
+  writable,
   onSaved,
   onMessage,
 }: {
   document: Document;
   draftDirty: { current: boolean };
+  writable: boolean;
   onSaved: (result: Outputs["createRevision"]) => Promise<void>;
   onMessage: (message: string) => void;
 }) {
@@ -800,7 +820,7 @@ function RevisionEditor({
       JSON.stringify(mediaPrevisRecipeSchema.parse(doc.revision.recipe)) ||
     JSON.stringify(views) !==
       JSON.stringify(mediaPrevisViewsSchema.parse(doc.revision.views));
-  const canEdit = !doc.scene.archivedAt;
+  const canEdit = writable && !doc.scene.archivedAt;
   useLayoutEffect(() => {
     draftDirty.current = changed || !!source.trim() || !!message.trim();
     return () => {
@@ -854,7 +874,13 @@ function RevisionEditor({
           </button>
         </div>
       </div>
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
+      <div
+        className={
+          writable
+            ? "grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px]"
+            : "grid gap-4"
+        }
+      >
         <div className="min-w-0">
           <div
             className={`grid gap-3 ${compare && parent.data ? "md:grid-cols-2" : ""}`}
@@ -915,7 +941,11 @@ function RevisionEditor({
               {time.toFixed(2)} / {duration.toFixed(2)} 秒
             </span>
           </div>
-          <div className="mt-4 flex flex-wrap items-end gap-3">
+          <div
+            className={
+              writable ? "mt-4 flex flex-wrap items-end gap-3" : "hidden"
+            }
+          >
             <div className="min-w-40 flex-1">
               <Field label="修改说明">
                 <input
@@ -964,7 +994,11 @@ function RevisionEditor({
         </div>
         <fieldset
           disabled={!canEdit || save.isPending}
-          className="min-w-0 space-y-5 rounded-xl border border-slate-800 bg-slate-900/50 p-4 xl:max-h-[720px] xl:overflow-y-auto"
+          className={
+            writable
+              ? "min-w-0 space-y-5 rounded-xl border border-slate-800 bg-slate-900/50 p-4 xl:max-h-[720px] xl:overflow-y-auto"
+              : "hidden"
+          }
         >
           <div>
             <h3 className="text-sm font-semibold">物体</h3>
@@ -1331,7 +1365,11 @@ function RevisionEditor({
           </div>
         </fieldset>
       </div>
-      <details className="mt-4 rounded-lg border border-slate-800 p-3">
+      <details
+        className={
+          writable ? "mt-4 rounded-lg border border-slate-800 p-3" : "hidden"
+        }
+      >
         <summary className="cursor-pointer text-sm text-slate-400">
           导入或精修场景 JSON
         </summary>
@@ -1382,6 +1420,7 @@ function RenderPanel({
   revisionId,
   views,
   archived,
+  writable,
   onMessage,
   onSetCover,
 }: {
@@ -1389,6 +1428,7 @@ function RenderPanel({
   revisionId: string;
   views: MediaPrevisView[];
   archived: boolean;
+  writable: boolean;
   onMessage: (message: string) => void;
   onSetCover: (artifactId: string) => void;
 }) {
@@ -1406,7 +1446,13 @@ function RenderPanel({
   const [duration, setDuration] = useState(5);
   const batches = useQuery({
     ...trpc.mediaHub.previs.renders.queryOptions({ id: sceneId, pageSize: 30 }),
-    refetchInterval: 3000,
+    refetchInterval: (query) =>
+      writable ||
+      query.state.data?.items.some((batch) =>
+        ["queued", "running"].includes(batch.status),
+      )
+        ? 3000
+        : false,
   });
   const create = useMutation(
     trpc.mediaHub.previs.createRender.mutationOptions({
@@ -1422,13 +1468,13 @@ function RenderPanel({
   );
   return (
     <section className="mt-6 border-t border-slate-800 pt-5">
-      <h3 className="font-semibold">导出与渲染</h3>
-      <p className="mt-1 text-xs text-slate-400">
+      <h3 className="font-semibold">{writable ? "导出与渲染" : "历史产物"}</h3>
+      <p className={writable ? "mt-1 text-xs text-slate-400" : "hidden"}>
         用白模确认机位、构图和摆位。做写实视频时，优先用符合开场的原始实拍图做首帧；缺少合适照片时，从已保存版本导出
         PNG，在图片素材里按该布局做一张写实首帧，再生成视频。
       </p>
       <form
-        className="mt-4 grid gap-3 md:grid-cols-4"
+        className={writable ? "mt-4 grid gap-3 md:grid-cols-4" : "hidden"}
         onSubmit={(event) => {
           event.preventDefault();
           const parsedFrames =
@@ -1560,7 +1606,7 @@ function RenderPanel({
         </fieldset>
         <button
           className={primaryClass + " self-end"}
-          disabled={archived || create.isPending}
+          disabled={!writable || archived || create.isPending}
         >
           {create.isPending ? "正在创建…" : "开始渲染"}
         </button>
@@ -1588,7 +1634,8 @@ function RenderPanel({
         <RenderItems
           renderId={renderId}
           onMessage={onMessage}
-          onSetCover={onSetCover}
+          onSetCover={writable ? onSetCover : undefined}
+          writable={writable}
         />
       )}
     </section>
@@ -1614,10 +1661,12 @@ function RenderItems({
   renderId,
   onMessage,
   onSetCover,
+  writable,
 }: {
   renderId: string;
   onMessage: (message: string) => void;
-  onSetCover: (artifactId: string) => void;
+  onSetCover?: (artifactId: string) => void;
+  writable: boolean;
 }) {
   const trpc = useTRPC(),
     queryClient = useQueryClient();
@@ -1673,7 +1722,7 @@ function RenderItems({
           取消待处理项
         </button>
         <button
-          className={buttonClass}
+          className={writable ? buttonClass : "hidden"}
           disabled={
             retry.isPending ||
             !items.data?.items.some((item) =>
@@ -1737,7 +1786,7 @@ function RenderItems({
                   >
                     下载
                   </a>
-                  {item.artifact.contentType === "image/png" && (
+                  {onSetCover && item.artifact.contentType === "image/png" && (
                     <button
                       onClick={() => {
                         if (item.artifact) onSetCover(item.artifact.id);

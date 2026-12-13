@@ -50,6 +50,7 @@ import {
   findOwnedPrevisArtifact,
   getPrevisRender,
   importPrevisImages,
+  isLegacyPrevisWritable,
   listPrevisRenderItems,
   listPrevisRenders,
   requestPrevisThumbnail,
@@ -72,8 +73,17 @@ const previsProcedure = protectedProcedure.use(({ next }) => {
   assertPrevisEnabled();
   return next();
 });
+const legacyWriteProcedure = previsProcedure.use(({ next }) => {
+  if (!isLegacyPrevisWritable())
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: "旧白模场景已切为只读。新建铁路参考请使用 AW Three。",
+    });
+  return next();
+});
 
 export const mediaPrevisRouter = {
+  legacyWritable: previsProcedure.query(isLegacyPrevisWritable),
   awThreeVideoAvailable: previsProcedure.query(isAwThreeVideoEnabled),
   awThreeVideos: previsProcedure
     .input(listMediaAwThreeVideoExportsSchema)
@@ -123,22 +133,22 @@ export const mediaPrevisRouter = {
   groups: previsProcedure.query(({ ctx }) =>
     listPrevisGroups(ctx.db, ctx.session.user.id),
   ),
-  createGroup: previsProcedure
+  createGroup: legacyWriteProcedure
     .input(createMediaPrevisGroupSchema)
     .mutation(({ ctx, input }) =>
       createPrevisGroup(ctx.db, ctx.session.user.id, input),
     ),
-  updateGroup: previsProcedure
+  updateGroup: legacyWriteProcedure
     .input(updateMediaPrevisGroupSchema)
     .mutation(({ ctx, input }) =>
       updatePrevisGroup(ctx.db, ctx.session.user.id, input),
     ),
-  deleteGroup: previsProcedure
+  deleteGroup: legacyWriteProcedure
     .input(deleteMediaPrevisGroupSchema)
     .mutation(({ ctx, input }) =>
       deletePrevisGroup(ctx.db, ctx.session.user.id, input),
     ),
-  thumbnail: previsProcedure
+  thumbnail: legacyWriteProcedure
     .input(mediaPrevisSceneIdSchema)
     .mutation(async ({ ctx, input }) => {
       const result = await requestPrevisThumbnail(
@@ -150,7 +160,7 @@ export const mediaPrevisRouter = {
       startPrevisScheduler();
       return result;
     }),
-  create: previsProcedure
+  create: legacyWriteProcedure
     .input(createMediaPrevisSceneSchema)
     .mutation(({ ctx, input }) =>
       createPrevisScene(ctx.db, ctx.session.user.id, input),
@@ -165,12 +175,12 @@ export const mediaPrevisRouter = {
     .query(({ ctx, input }) =>
       getPrevisScene(ctx.db, ctx.session.user.id, input.id),
     ),
-  update: previsProcedure
+  update: legacyWriteProcedure
     .input(updateMediaPrevisSceneSchema)
     .mutation(({ ctx, input }) =>
       updatePrevisScene(ctx.db, ctx.session.user.id, input),
     ),
-  createRevision: previsProcedure
+  createRevision: legacyWriteProcedure
     .input(createMediaPrevisRevisionSchema)
     .mutation(({ ctx, input }) =>
       createPrevisRevision(ctx.db, ctx.session.user.id, input),
@@ -185,12 +195,12 @@ export const mediaPrevisRouter = {
     .query(({ ctx, input }) =>
       getPrevisRevision(ctx.db, ctx.session.user.id, input.revisionId),
     ),
-  fork: previsProcedure
+  fork: legacyWriteProcedure
     .input(forkMediaPrevisSceneSchema)
     .mutation(({ ctx, input }) =>
       forkPrevisScene(ctx.db, ctx.session.user.id, input),
     ),
-  createRender: previsProcedure
+  createRender: legacyWriteProcedure
     .input(createMediaPrevisRenderSchema)
     .mutation(async ({ ctx, input }) => {
       const render = await createPrevisRender(
@@ -221,7 +231,7 @@ export const mediaPrevisRouter = {
     .mutation(({ ctx, input }) =>
       changePrevisRender(ctx.db, ctx.session.user.id, input, "cancel"),
     ),
-  retryRender: previsProcedure
+  retryRender: legacyWriteProcedure
     .input(changeMediaPrevisRenderSchema)
     .mutation(async ({ ctx, input }) => {
       const result = await changePrevisRender(

@@ -54,6 +54,10 @@ export function assertPrevisEnabled() {
     });
 }
 
+export function isLegacyPrevisWritable() {
+  return process.env.MEDIA_HUB_PREVIS_LEGACY_READ_ONLY !== "true";
+}
+
 export async function ownedPrevisRender(
   database: Reader,
   owner: string,

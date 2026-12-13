@@ -16,6 +16,22 @@ Agent 可以用 Bearer Token 调用 `POST /api/v1/image-assets/aw-three`，请�
 
 第二阶段使用异步视频导出、私有 MP4 和导演台的 `reference_artifact_id`。服务间接口、媒体规格和验收流程见 [AW Three 运动参考导出协议](aw-three-video-export.md)。
 
+### 存量场景切换
+
+2026-12-13 盘点共享测试库有 28 个未归档旧场景、73 张历史 PNG 和 18 条历史 MP4。图片批次和导演台可继续通过原有产物 ID 引用这些文件。切换范围与验收标准见 [Media Hub #17](https://github.com/Darkhorse-Fraternity/media-hub/issues/17)。线路预设缺口见 [AW Three #3](https://github.com/MonadDao/aw-three/issues/3)。
+
+| 旧场景                                                                       | AW Three 对照                                                                                             |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| HXD2B `xcbzdz02`、`xcbzdz07`、`xcbzdz09` 坐姿                                | 「铁路预设」提供同动作的主司机手势，使用 v22 司机室和副司机侧机位。旧机位和精确动作姿态继续从旧版本读取。 |
+| HXD2B `xcbzdz01`、`xcbzdz03`、`xcbzdz06`、`xcbzdz08`、`xcbzdz21`、`xcbzdz22` | 站姿位置、目标手柄、手型或动作角度需逐条对齐。保留旧编辑及渲染。                                          |
+| 超视距邻线对向会车                                                           | 环线站台预设可用于新的会车验证。旧直线、约 400 米的起点和原运镜单独保留。                                 |
+| 超视距 01A–06B、两条行人场景、夜间维修                                       | 仍需支持本线和邻线目标、人员与车辆轨迹、道岔、遮挡及指定相机轨迹。                                        |
+| 客厅和参考限长验收                                                           | 属于 Crucible 通用场景。历史产物可继续读取。                                                              |
+
+验证环境启用 `MEDIA_HUB_PREVIS_LEGACY_READ_ONLY=true` 时，应在所有 Media Hub 网页实例和 Crucible worker 上同时配置。旧场景、版本、分组的修改以及新渲染、缩略图和重试返回 HTTP `412`。已有队列可完成或取消，worker 不再自动补封面。保留历史版本及下载、已完成 PNG 的素材库导入、历史图片批次和 H3 MP4 引用。AW Three PNG 和 MP4 入口独立工作。
+
+切换期间检查 `media_previs_render_item` 中 `queued` 和 `running` 的数量。全部结束后可停用独立 Crucible worker，并从同一账号按原 ID 再验证 PNG 下载、MP4 下载、图片批次和导演台引用。回滚时恢复独立 worker，将网页和 worker 的 `MEDIA_HUB_PREVIS_LEGACY_READ_ONLY` 设为 `false` 并重新部署。两种模式使用同一套场景、版本和产物记录。
+
 ## 从白模到写实视频
 
 在写实视频流程里，白模只用于确定机位、构图、人物和物体的相对位置。H3 会沿用首帧的外观，写实成片从写实静帧起步。
@@ -32,11 +48,12 @@ Agent 可以用 Bearer Token 调用 `POST /api/v1/image-assets/aw-three`，请�
 
 部署应用前执行数据库迁移 `pnpm db:migrate`，包括 `0028_previs_scene_versions.sql` 和 `0029_previs_render_workbench.sql`。REST 请求沿用现有 Agent Bearer Token，场景、版本、批次、产物和素材按用户隔离。
 
-完整接口描述由 `GET /api/openapi` 提供，版本为 `1.12.0`。同时提供 `mediaHub.previs` tRPC 路由，页面与 REST 共用业务服务。场景库分组和缩略图需额外应用 `0030_previs_scene_library.sql`。
+完整接口描述由 `GET /api/openapi` 提供，白模接口自 `1.12.0` 提供。同时提供 `mediaHub.previs` tRPC 路由，页面与 REST 共用业务服务。场景库分组和缩略图需额外应用 `0030_previs_scene_library.sql`。YDC 可通过 [批量出图 API](ydc-image-batches.md) 直接引用渲染产物。
 
 服务端配置：
 
 - `MEDIA_HUB_PREVIS_ENABLED=true`：默认开启；设为 `false` 暂停新入口及领取，不删除历史文件或引用。
+- `MEDIA_HUB_PREVIS_LEGACY_READ_ONLY=false`：只读切换开关，启用时保留旧文件和 AW Three 入口。
 - `MEDIA_HUB_PREVIS_WORKER_ENABLED=true`：在渲染实例开启；未设置时沿用通用生成 worker 开关。网页实例可以设为 `false`，共享同一数据库和 S3。
 - 独立渲染实例同时设置 `MEDIA_HUB_GENERATION_WORKER_ENABLED=false` 和 `MEDIA_HUB_PREVIS_WORKER_ONLY=true`，由网页实例继续运行视频、图片、生成通知和发布调度。
 - `MEDIA_HUB_PREVIS_BROWSER`：可选 Chromium 可执行文件绝对路径。已验证本机 Chromium 159；Chromium 140/SwiftShader 存在 shader 兼容问题，部署需固定并验收浏览器版本。

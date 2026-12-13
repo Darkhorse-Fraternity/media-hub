@@ -721,6 +721,200 @@ describe("Crucible scene/version HTTP services with PostgreSQL", () => {
     };
   }
 
+  it("blocks new Crucible work in read-only mode while retaining legacy references and rollback", async () => {
+    const { handleImageBatchCreate } = await import("../lib/agent-image-batch");
+    const { handlePost: createScript } =
+      await import("../routes/api/v1/scripts");
+    const { inspectPrevisReferenceVideo } =
+      await import("../../../../packages/api/src/router/media-hub/previs-video-reference");
+    const { original, render: image } = await renderFixture();
+    const videoInput = {
+      revision_id: original.revision.id,
+      output_type: "video",
+      profile: "h3_reference",
+      width: 64,
+      height: 64,
+      duration_seconds: 5,
+    };
+    const videoResponse = await renderHandlers.handlePrevisRenderCreate(
+      request("POST", videoInput),
+      original.scene.id,
+    );
+    expect(videoResponse.status).toBe(202);
+    const video = (await videoResponse.json()) as Render;
+    const put = vi.fn(() => Promise.resolve());
+    const folder = await mkdtemp(join(tmpdir(), "previs-read-only-"));
+    try {
+      const clipPath = join(folder, "reference.mp4");
+      await promisify(execFile)("ffmpeg", [
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=64x64:r=24",
+        "-frames:v",
+        "124",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        clipPath,
+      ]);
+      const clip = await readFile(clipPath);
+      const checksum = `sha256:${createHash("sha256").update(clip).digest("hex")}`;
+      vi.stubEnv("MEDIA_HUB_PREVIS_LEGACY_READ_ONLY", "true");
+      await worker.runPrevisWorkerTick(database, {
+        render: () => Promise.resolve(output()),
+        put,
+      });
+      await worker.runPrevisWorkerTick(database, {
+        render: () =>
+          Promise.resolve({
+            ...output(),
+            content: clip,
+            contentType: "video/mp4",
+            checksum,
+            frameCount: 124,
+            durationSeconds: 124 / 24,
+          }),
+        put,
+      });
+      const pngArtifact = (await renderItems(image.id)).items[0]!.artifact!;
+      const videoArtifact = (await renderItems(video.id)).items[0]!.artifact!;
+      outputStorage.get.mockImplementation((key: string) => {
+        const content =
+          key === videoArtifact.storageKey ? clip : output().content;
+        return Promise.resolve({
+          body: content,
+          contentLength: content.length,
+        });
+      });
+      outputStorage.getBytes.mockResolvedValue(clip);
+      const { id } = original.scene;
+      const mutations = await Promise.all([
+        handlers.handlePrevisCreate(request("POST", { title: "cannot write" })),
+        handlers.handlePrevisGroups(request("POST", { name: "cannot group" })),
+        handlers.handlePrevisPatch(
+          request("PATCH", { version: 1, archived: true }),
+          id,
+        ),
+        handlers.handlePrevisRevisionCreate(
+          request("POST", edit(original, 2)),
+          id,
+        ),
+        handlers.handlePrevisFork(
+          request("POST", { revision_id: original.revision.id }),
+          id,
+        ),
+        handlers.handlePrevisThumbnail(request("POST"), id),
+        renderHandlers.handlePrevisRenderCreate(
+          request("POST", videoInput),
+          id,
+        ),
+        renderHandlers.handlePrevisRenderChange(
+          request("POST", {}),
+          image.id,
+          "retry",
+        ),
+      ]);
+      expect(mutations.map(({ status }) => status)).toEqual(Array(8).fill(412));
+      expect((await handlers.handlePrevisGet(request("GET"), id)).status).toBe(
+        200,
+      );
+      expect(
+        (
+          await handlers.handlePrevisRevisionSource(
+            request("GET"),
+            original.revision.id,
+          )
+        ).status,
+      ).toBe(200);
+      for (const artifact of [pngArtifact, videoArtifact]) {
+        const response = await renderHandlers.handlePrevisArtifactDownload(
+          request("GET"),
+          artifact.id,
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get("content-type")).toBe(artifact.contentType);
+        expect(
+          (
+            await renderHandlers.handlePrevisArtifactDownload(
+              request("GET", undefined, undefined, tokens.other),
+              artifact.id,
+            )
+          ).status,
+        ).toBe(404);
+      }
+      expect(
+        (
+          await handleImageBatchCreate(
+            request(
+              "POST",
+              {
+                width: 64,
+                height: 64,
+                items: [
+                  {
+                    item_id: "legacy-png",
+                    seed: 42,
+                    prompt: "Match the layout",
+                    previs_artifact_id: pngArtifact.id,
+                  },
+                ],
+              },
+              crypto.randomUUID(),
+            ),
+          )
+        ).status,
+      ).toBe(202);
+      expect(
+        (
+          await createScript(
+            request("POST", {
+              title: "Legacy motion reference",
+              brief: "Use the preserved white-model MP4.",
+              width: 64,
+              height: 64,
+              shots: [
+                {
+                  title: "Motion",
+                  visual_description: "Match the reference.",
+                  duration_seconds: 5,
+                  reference_artifact_id: videoArtifact.id,
+                },
+              ],
+            }),
+          )
+        ).status,
+      ).toBe(201);
+      expect(
+        await inspectPrevisReferenceVideo(database, owner, videoArtifact.id, {
+          width: 64,
+          height: 64,
+        }),
+      ).toMatchObject({
+        artifactId: videoArtifact.id,
+        revisionId: original.revision.id,
+        checksum,
+      });
+      vi.stubEnv("MEDIA_HUB_PREVIS_LEGACY_READ_ONLY", "false");
+      const resumed = await handlers.handlePrevisRevisionCreate(
+        request("POST", edit(original, 2)),
+        id,
+      );
+      expect(resumed.status).toBe(201);
+      expect((await renderItems(video.id)).items[0]!.artifact!.id).toBe(
+        videoArtifact.id,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+      outputStorage.get.mockReset();
+      outputStorage.getBytes.mockReset();
+      await rm(folder, { recursive: true, force: true });
+    }
+  }, 20_000);
+
   it("organizes reusable scenes in owned groups, preserves introductions on fork and retains scenes when deleting groups", async () => {
     type Group =
       inferRouterOutputs<MediaHubAppRouter>["mediaHub"]["previs"]["createGroup"];
@@ -1614,6 +1808,7 @@ describe("Crucible scene/version HTTP services with PostgreSQL", () => {
       const address = renderer.address();
       if (!address || typeof address === "string")
         throw new Error("Expected an AW Three HTTP fixture");
+      vi.stubEnv("MEDIA_HUB_PREVIS_LEGACY_READ_ONLY", "true");
       vi.stubEnv(
         "MEDIA_HUB_AW_THREE_ORIGIN",
         `http://127.0.0.1:${address.port}`,
