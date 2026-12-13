@@ -4,5 +4,5 @@ import { PrevisWorkspace } from "~/components/previs-workspace";
 
 export const Route = createFileRoute("/previs")({
   component: PrevisWorkspace,
-  head: () => ({ meta: [{ title: "白模工作台 · Pumpkii Media Hub" }] }),
+  head: () => ({ meta: [{ title: "白模参考 · Pumpkii Media Hub" }] }),
 });

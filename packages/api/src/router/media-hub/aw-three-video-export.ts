@@ -26,7 +26,7 @@ import {
   resolveAwThreeScene,
 } from "./aw-three";
 import { inspectH3ReferenceVideoBytes } from "./h3-reference-video";
-import { previsChecksum } from "./previs-document";
+import { previsChecksum } from "./previs-checksum";
 import { isMediaGenerationWorkerEnabled } from "./worker-config";
 
 type Database = typeof applicationDb;
@@ -687,14 +687,13 @@ export function startAwThreeVideoExportScheduler() {
   if (
     started ||
     process.env.NODE_ENV === "test" ||
-    process.env.MEDIA_HUB_PREVIS_ENABLED === "false" ||
     !isMediaGenerationWorkerEnabled() ||
     !videoConfig()
   )
     return;
   started = true;
   const tick = () => {
-    if (busy || process.env.MEDIA_HUB_PREVIS_ENABLED === "false") return;
+    if (busy) return;
     busy = true;
     void runAwThreeVideoExportTick(db)
       .catch((error) => console.error("AW Three 视频导出队列错误", error))

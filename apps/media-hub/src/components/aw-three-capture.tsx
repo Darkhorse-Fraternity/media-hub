@@ -143,7 +143,18 @@ export function AwThreeCapture() {
       },
     }),
   );
-  if (!studio.data) return null;
+  if (studio.isPending)
+    return <p className="mb-5 text-sm text-slate-400">正在连接 AW Three…</p>;
+  if (studio.error)
+    return (
+      <p role="alert" className="mb-5 text-sm text-amber-200">
+        {studio.error.message}
+      </p>
+    );
+  if (!studio.data)
+    return (
+      <p className="mb-5 text-sm text-slate-400">当前环境尚未配置 AW Three。</p>
+    );
   const { url, mapIds } = studio.data;
   const asset = capture.data?.asset;
   const videoPending =

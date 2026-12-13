@@ -48,7 +48,6 @@ import { Route as ApiV1PromptsOptimizeRouteImport } from './routes/api/v1/prompt
 import { Route as ApiV1PrevisSceneIdRouteImport } from './routes/api/v1/previs/$sceneId'
 import { Route as ApiV1PrevisRevisionsRevisionIdRouteImport } from './routes/api/v1/previs-revisions/$revisionId'
 import { Route as ApiV1PrevisRendersRenderIdRouteImport } from './routes/api/v1/previs-renders/$renderId'
-import { Route as ApiV1PrevisGroupsGroupIdRouteImport } from './routes/api/v1/previs-groups/$groupId'
 import { Route as ApiV1ImageBatchesBatchIdRouteImport } from './routes/api/v1/image-batches/$batchId'
 import { Route as ApiV1ImageAssetsAwThreeRouteImport } from './routes/api/v1/image-assets/aw-three'
 import { Route as ApiV1GenerationsJobIdRouteImport } from './routes/api/v1/generations/$jobId'
@@ -60,15 +59,11 @@ import { Route as ApiMediaHubImagesAssetIdRouteImport } from './routes/api/media
 import { Route as ApiV1ScriptsScriptIdGenerateRouteImport } from './routes/api/v1/scripts/$scriptId/generate'
 import { Route as ApiV1ScriptsScriptIdAssembleRouteImport } from './routes/api/v1/scripts/$scriptId/assemble'
 import { Route as ApiV1ScriptsScriptIdAnimaticRouteImport } from './routes/api/v1/scripts/$scriptId/animatic'
-import { Route as ApiV1PrevisSceneIdThumbnailRouteImport } from './routes/api/v1/previs/$sceneId/thumbnail'
 import { Route as ApiV1PrevisSceneIdRevisionsRouteImport } from './routes/api/v1/previs/$sceneId/revisions'
 import { Route as ApiV1PrevisSceneIdRendersRouteImport } from './routes/api/v1/previs/$sceneId/renders'
-import { Route as ApiV1PrevisSceneIdForkRouteImport } from './routes/api/v1/previs/$sceneId/fork'
 import { Route as ApiV1PrevisRevisionsRevisionIdSourceRouteImport } from './routes/api/v1/previs-revisions/$revisionId/source'
-import { Route as ApiV1PrevisRendersRenderIdRetryRouteImport } from './routes/api/v1/previs-renders/$renderId/retry'
 import { Route as ApiV1PrevisRendersRenderIdItemsRouteImport } from './routes/api/v1/previs-renders/$renderId/items'
 import { Route as ApiV1PrevisRendersRenderIdImageAssetsRouteImport } from './routes/api/v1/previs-renders/$renderId/image-assets'
-import { Route as ApiV1PrevisRendersRenderIdCancelRouteImport } from './routes/api/v1/previs-renders/$renderId/cancel'
 import { Route as ApiV1PrevisArtifactsArtifactIdDownloadRouteImport } from './routes/api/v1/previs-artifacts/$artifactId/download'
 import { Route as ApiV1GenerationsJobIdXiaohongshuPackageRouteImport } from './routes/api/v1/generations/$jobId/xiaohongshu-package'
 import { Route as ApiV1GenerationsJobIdVideoRouteImport } from './routes/api/v1/generations/$jobId/video'
@@ -286,12 +281,6 @@ const ApiV1PrevisRendersRenderIdRoute =
     path: '/api/v1/previs-renders/$renderId',
     getParentRoute: () => rootRouteImport,
   } as any)
-const ApiV1PrevisGroupsGroupIdRoute =
-  ApiV1PrevisGroupsGroupIdRouteImport.update({
-    id: '/$groupId',
-    path: '/$groupId',
-    getParentRoute: () => ApiV1PrevisGroupsRoute,
-  } as any)
 const ApiV1ImageBatchesBatchIdRoute =
   ApiV1ImageBatchesBatchIdRouteImport.update({
     id: '/$batchId',
@@ -356,12 +345,6 @@ const ApiV1ScriptsScriptIdAnimaticRoute =
     path: '/animatic',
     getParentRoute: () => ApiV1ScriptsScriptIdRoute,
   } as any)
-const ApiV1PrevisSceneIdThumbnailRoute =
-  ApiV1PrevisSceneIdThumbnailRouteImport.update({
-    id: '/thumbnail',
-    path: '/thumbnail',
-    getParentRoute: () => ApiV1PrevisSceneIdRoute,
-  } as any)
 const ApiV1PrevisSceneIdRevisionsRoute =
   ApiV1PrevisSceneIdRevisionsRouteImport.update({
     id: '/revisions',
@@ -374,22 +357,11 @@ const ApiV1PrevisSceneIdRendersRoute =
     path: '/renders',
     getParentRoute: () => ApiV1PrevisSceneIdRoute,
   } as any)
-const ApiV1PrevisSceneIdForkRoute = ApiV1PrevisSceneIdForkRouteImport.update({
-  id: '/fork',
-  path: '/fork',
-  getParentRoute: () => ApiV1PrevisSceneIdRoute,
-} as any)
 const ApiV1PrevisRevisionsRevisionIdSourceRoute =
   ApiV1PrevisRevisionsRevisionIdSourceRouteImport.update({
     id: '/source',
     path: '/source',
     getParentRoute: () => ApiV1PrevisRevisionsRevisionIdRoute,
-  } as any)
-const ApiV1PrevisRendersRenderIdRetryRoute =
-  ApiV1PrevisRendersRenderIdRetryRouteImport.update({
-    id: '/retry',
-    path: '/retry',
-    getParentRoute: () => ApiV1PrevisRendersRenderIdRoute,
   } as any)
 const ApiV1PrevisRendersRenderIdItemsRoute =
   ApiV1PrevisRendersRenderIdItemsRouteImport.update({
@@ -401,12 +373,6 @@ const ApiV1PrevisRendersRenderIdImageAssetsRoute =
   ApiV1PrevisRendersRenderIdImageAssetsRouteImport.update({
     id: '/image-assets',
     path: '/image-assets',
-    getParentRoute: () => ApiV1PrevisRendersRenderIdRoute,
-  } as any)
-const ApiV1PrevisRendersRenderIdCancelRoute =
-  ApiV1PrevisRendersRenderIdCancelRouteImport.update({
-    id: '/cancel',
-    path: '/cancel',
     getParentRoute: () => ApiV1PrevisRendersRenderIdRoute,
   } as any)
 const ApiV1PrevisArtifactsArtifactIdDownloadRoute =
@@ -544,7 +510,7 @@ export interface FileRoutesByFullPath {
   '/api/v1/image-batches': typeof ApiV1ImageBatchesRouteWithChildren
   '/api/v1/platform-accounts': typeof ApiV1PlatformAccountsRoute
   '/api/v1/previs': typeof ApiV1PrevisRouteWithChildren
-  '/api/v1/previs-groups': typeof ApiV1PrevisGroupsRouteWithChildren
+  '/api/v1/previs-groups': typeof ApiV1PrevisGroupsRoute
   '/api/v1/scripts': typeof ApiV1ScriptsRouteWithChildren
   '/generations/$jobId/edit': typeof GenerationsJobIdEditRoute
   '/oauth/douyin/callback': typeof OauthDouyinCallbackRoute
@@ -558,7 +524,6 @@ export interface FileRoutesByFullPath {
   '/api/v1/generations/$jobId': typeof ApiV1GenerationsJobIdRouteWithChildren
   '/api/v1/image-assets/aw-three': typeof ApiV1ImageAssetsAwThreeRoute
   '/api/v1/image-batches/$batchId': typeof ApiV1ImageBatchesBatchIdRouteWithChildren
-  '/api/v1/previs-groups/$groupId': typeof ApiV1PrevisGroupsGroupIdRoute
   '/api/v1/previs-renders/$renderId': typeof ApiV1PrevisRendersRenderIdRouteWithChildren
   '/api/v1/previs-revisions/$revisionId': typeof ApiV1PrevisRevisionsRevisionIdRouteWithChildren
   '/api/v1/previs/$sceneId': typeof ApiV1PrevisSceneIdRouteWithChildren
@@ -576,15 +541,11 @@ export interface FileRoutesByFullPath {
   '/api/v1/generations/$jobId/video': typeof ApiV1GenerationsJobIdVideoRoute
   '/api/v1/generations/$jobId/xiaohongshu-package': typeof ApiV1GenerationsJobIdXiaohongshuPackageRoute
   '/api/v1/previs-artifacts/$artifactId/download': typeof ApiV1PrevisArtifactsArtifactIdDownloadRoute
-  '/api/v1/previs-renders/$renderId/cancel': typeof ApiV1PrevisRendersRenderIdCancelRoute
   '/api/v1/previs-renders/$renderId/image-assets': typeof ApiV1PrevisRendersRenderIdImageAssetsRoute
   '/api/v1/previs-renders/$renderId/items': typeof ApiV1PrevisRendersRenderIdItemsRoute
-  '/api/v1/previs-renders/$renderId/retry': typeof ApiV1PrevisRendersRenderIdRetryRoute
   '/api/v1/previs-revisions/$revisionId/source': typeof ApiV1PrevisRevisionsRevisionIdSourceRoute
-  '/api/v1/previs/$sceneId/fork': typeof ApiV1PrevisSceneIdForkRoute
   '/api/v1/previs/$sceneId/renders': typeof ApiV1PrevisSceneIdRendersRoute
   '/api/v1/previs/$sceneId/revisions': typeof ApiV1PrevisSceneIdRevisionsRoute
-  '/api/v1/previs/$sceneId/thumbnail': typeof ApiV1PrevisSceneIdThumbnailRoute
   '/api/v1/scripts/$scriptId/animatic': typeof ApiV1ScriptsScriptIdAnimaticRouteWithChildren
   '/api/v1/scripts/$scriptId/assemble': typeof ApiV1ScriptsScriptIdAssembleRoute
   '/api/v1/scripts/$scriptId/generate': typeof ApiV1ScriptsScriptIdGenerateRoute
@@ -624,7 +585,7 @@ export interface FileRoutesByTo {
   '/api/v1/image-batches': typeof ApiV1ImageBatchesRouteWithChildren
   '/api/v1/platform-accounts': typeof ApiV1PlatformAccountsRoute
   '/api/v1/previs': typeof ApiV1PrevisRouteWithChildren
-  '/api/v1/previs-groups': typeof ApiV1PrevisGroupsRouteWithChildren
+  '/api/v1/previs-groups': typeof ApiV1PrevisGroupsRoute
   '/api/v1/scripts': typeof ApiV1ScriptsRouteWithChildren
   '/generations/$jobId/edit': typeof GenerationsJobIdEditRoute
   '/oauth/douyin/callback': typeof OauthDouyinCallbackRoute
@@ -638,7 +599,6 @@ export interface FileRoutesByTo {
   '/api/v1/generations/$jobId': typeof ApiV1GenerationsJobIdRouteWithChildren
   '/api/v1/image-assets/aw-three': typeof ApiV1ImageAssetsAwThreeRoute
   '/api/v1/image-batches/$batchId': typeof ApiV1ImageBatchesBatchIdRouteWithChildren
-  '/api/v1/previs-groups/$groupId': typeof ApiV1PrevisGroupsGroupIdRoute
   '/api/v1/previs-renders/$renderId': typeof ApiV1PrevisRendersRenderIdRouteWithChildren
   '/api/v1/previs-revisions/$revisionId': typeof ApiV1PrevisRevisionsRevisionIdRouteWithChildren
   '/api/v1/previs/$sceneId': typeof ApiV1PrevisSceneIdRouteWithChildren
@@ -656,15 +616,11 @@ export interface FileRoutesByTo {
   '/api/v1/generations/$jobId/video': typeof ApiV1GenerationsJobIdVideoRoute
   '/api/v1/generations/$jobId/xiaohongshu-package': typeof ApiV1GenerationsJobIdXiaohongshuPackageRoute
   '/api/v1/previs-artifacts/$artifactId/download': typeof ApiV1PrevisArtifactsArtifactIdDownloadRoute
-  '/api/v1/previs-renders/$renderId/cancel': typeof ApiV1PrevisRendersRenderIdCancelRoute
   '/api/v1/previs-renders/$renderId/image-assets': typeof ApiV1PrevisRendersRenderIdImageAssetsRoute
   '/api/v1/previs-renders/$renderId/items': typeof ApiV1PrevisRendersRenderIdItemsRoute
-  '/api/v1/previs-renders/$renderId/retry': typeof ApiV1PrevisRendersRenderIdRetryRoute
   '/api/v1/previs-revisions/$revisionId/source': typeof ApiV1PrevisRevisionsRevisionIdSourceRoute
-  '/api/v1/previs/$sceneId/fork': typeof ApiV1PrevisSceneIdForkRoute
   '/api/v1/previs/$sceneId/renders': typeof ApiV1PrevisSceneIdRendersRoute
   '/api/v1/previs/$sceneId/revisions': typeof ApiV1PrevisSceneIdRevisionsRoute
-  '/api/v1/previs/$sceneId/thumbnail': typeof ApiV1PrevisSceneIdThumbnailRoute
   '/api/v1/scripts/$scriptId/animatic': typeof ApiV1ScriptsScriptIdAnimaticRouteWithChildren
   '/api/v1/scripts/$scriptId/assemble': typeof ApiV1ScriptsScriptIdAssembleRoute
   '/api/v1/scripts/$scriptId/generate': typeof ApiV1ScriptsScriptIdGenerateRoute
@@ -705,7 +661,7 @@ export interface FileRoutesById {
   '/api/v1/image-batches': typeof ApiV1ImageBatchesRouteWithChildren
   '/api/v1/platform-accounts': typeof ApiV1PlatformAccountsRoute
   '/api/v1/previs': typeof ApiV1PrevisRouteWithChildren
-  '/api/v1/previs-groups': typeof ApiV1PrevisGroupsRouteWithChildren
+  '/api/v1/previs-groups': typeof ApiV1PrevisGroupsRoute
   '/api/v1/scripts': typeof ApiV1ScriptsRouteWithChildren
   '/generations/$jobId/edit': typeof GenerationsJobIdEditRoute
   '/oauth/douyin/callback': typeof OauthDouyinCallbackRoute
@@ -719,7 +675,6 @@ export interface FileRoutesById {
   '/api/v1/generations/$jobId': typeof ApiV1GenerationsJobIdRouteWithChildren
   '/api/v1/image-assets/aw-three': typeof ApiV1ImageAssetsAwThreeRoute
   '/api/v1/image-batches/$batchId': typeof ApiV1ImageBatchesBatchIdRouteWithChildren
-  '/api/v1/previs-groups/$groupId': typeof ApiV1PrevisGroupsGroupIdRoute
   '/api/v1/previs-renders/$renderId': typeof ApiV1PrevisRendersRenderIdRouteWithChildren
   '/api/v1/previs-revisions/$revisionId': typeof ApiV1PrevisRevisionsRevisionIdRouteWithChildren
   '/api/v1/previs/$sceneId': typeof ApiV1PrevisSceneIdRouteWithChildren
@@ -737,15 +692,11 @@ export interface FileRoutesById {
   '/api/v1/generations/$jobId/video': typeof ApiV1GenerationsJobIdVideoRoute
   '/api/v1/generations/$jobId/xiaohongshu-package': typeof ApiV1GenerationsJobIdXiaohongshuPackageRoute
   '/api/v1/previs-artifacts/$artifactId/download': typeof ApiV1PrevisArtifactsArtifactIdDownloadRoute
-  '/api/v1/previs-renders/$renderId/cancel': typeof ApiV1PrevisRendersRenderIdCancelRoute
   '/api/v1/previs-renders/$renderId/image-assets': typeof ApiV1PrevisRendersRenderIdImageAssetsRoute
   '/api/v1/previs-renders/$renderId/items': typeof ApiV1PrevisRendersRenderIdItemsRoute
-  '/api/v1/previs-renders/$renderId/retry': typeof ApiV1PrevisRendersRenderIdRetryRoute
   '/api/v1/previs-revisions/$revisionId/source': typeof ApiV1PrevisRevisionsRevisionIdSourceRoute
-  '/api/v1/previs/$sceneId/fork': typeof ApiV1PrevisSceneIdForkRoute
   '/api/v1/previs/$sceneId/renders': typeof ApiV1PrevisSceneIdRendersRoute
   '/api/v1/previs/$sceneId/revisions': typeof ApiV1PrevisSceneIdRevisionsRoute
-  '/api/v1/previs/$sceneId/thumbnail': typeof ApiV1PrevisSceneIdThumbnailRoute
   '/api/v1/scripts/$scriptId/animatic': typeof ApiV1ScriptsScriptIdAnimaticRouteWithChildren
   '/api/v1/scripts/$scriptId/assemble': typeof ApiV1ScriptsScriptIdAssembleRoute
   '/api/v1/scripts/$scriptId/generate': typeof ApiV1ScriptsScriptIdGenerateRoute
@@ -801,7 +752,6 @@ export interface FileRouteTypes {
     | '/api/v1/generations/$jobId'
     | '/api/v1/image-assets/aw-three'
     | '/api/v1/image-batches/$batchId'
-    | '/api/v1/previs-groups/$groupId'
     | '/api/v1/previs-renders/$renderId'
     | '/api/v1/previs-revisions/$revisionId'
     | '/api/v1/previs/$sceneId'
@@ -819,15 +769,11 @@ export interface FileRouteTypes {
     | '/api/v1/generations/$jobId/video'
     | '/api/v1/generations/$jobId/xiaohongshu-package'
     | '/api/v1/previs-artifacts/$artifactId/download'
-    | '/api/v1/previs-renders/$renderId/cancel'
     | '/api/v1/previs-renders/$renderId/image-assets'
     | '/api/v1/previs-renders/$renderId/items'
-    | '/api/v1/previs-renders/$renderId/retry'
     | '/api/v1/previs-revisions/$revisionId/source'
-    | '/api/v1/previs/$sceneId/fork'
     | '/api/v1/previs/$sceneId/renders'
     | '/api/v1/previs/$sceneId/revisions'
-    | '/api/v1/previs/$sceneId/thumbnail'
     | '/api/v1/scripts/$scriptId/animatic'
     | '/api/v1/scripts/$scriptId/assemble'
     | '/api/v1/scripts/$scriptId/generate'
@@ -881,7 +827,6 @@ export interface FileRouteTypes {
     | '/api/v1/generations/$jobId'
     | '/api/v1/image-assets/aw-three'
     | '/api/v1/image-batches/$batchId'
-    | '/api/v1/previs-groups/$groupId'
     | '/api/v1/previs-renders/$renderId'
     | '/api/v1/previs-revisions/$revisionId'
     | '/api/v1/previs/$sceneId'
@@ -899,15 +844,11 @@ export interface FileRouteTypes {
     | '/api/v1/generations/$jobId/video'
     | '/api/v1/generations/$jobId/xiaohongshu-package'
     | '/api/v1/previs-artifacts/$artifactId/download'
-    | '/api/v1/previs-renders/$renderId/cancel'
     | '/api/v1/previs-renders/$renderId/image-assets'
     | '/api/v1/previs-renders/$renderId/items'
-    | '/api/v1/previs-renders/$renderId/retry'
     | '/api/v1/previs-revisions/$revisionId/source'
-    | '/api/v1/previs/$sceneId/fork'
     | '/api/v1/previs/$sceneId/renders'
     | '/api/v1/previs/$sceneId/revisions'
-    | '/api/v1/previs/$sceneId/thumbnail'
     | '/api/v1/scripts/$scriptId/animatic'
     | '/api/v1/scripts/$scriptId/assemble'
     | '/api/v1/scripts/$scriptId/generate'
@@ -961,7 +902,6 @@ export interface FileRouteTypes {
     | '/api/v1/generations/$jobId'
     | '/api/v1/image-assets/aw-three'
     | '/api/v1/image-batches/$batchId'
-    | '/api/v1/previs-groups/$groupId'
     | '/api/v1/previs-renders/$renderId'
     | '/api/v1/previs-revisions/$revisionId'
     | '/api/v1/previs/$sceneId'
@@ -979,15 +919,11 @@ export interface FileRouteTypes {
     | '/api/v1/generations/$jobId/video'
     | '/api/v1/generations/$jobId/xiaohongshu-package'
     | '/api/v1/previs-artifacts/$artifactId/download'
-    | '/api/v1/previs-renders/$renderId/cancel'
     | '/api/v1/previs-renders/$renderId/image-assets'
     | '/api/v1/previs-renders/$renderId/items'
-    | '/api/v1/previs-renders/$renderId/retry'
     | '/api/v1/previs-revisions/$revisionId/source'
-    | '/api/v1/previs/$sceneId/fork'
     | '/api/v1/previs/$sceneId/renders'
     | '/api/v1/previs/$sceneId/revisions'
-    | '/api/v1/previs/$sceneId/thumbnail'
     | '/api/v1/scripts/$scriptId/animatic'
     | '/api/v1/scripts/$scriptId/assemble'
     | '/api/v1/scripts/$scriptId/generate'
@@ -1028,7 +964,7 @@ export interface RootRouteChildren {
   ApiV1ImageBatchesRoute: typeof ApiV1ImageBatchesRouteWithChildren
   ApiV1PlatformAccountsRoute: typeof ApiV1PlatformAccountsRoute
   ApiV1PrevisRoute: typeof ApiV1PrevisRouteWithChildren
-  ApiV1PrevisGroupsRoute: typeof ApiV1PrevisGroupsRouteWithChildren
+  ApiV1PrevisGroupsRoute: typeof ApiV1PrevisGroupsRoute
   ApiV1ScriptsRoute: typeof ApiV1ScriptsRouteWithChildren
   GenerationsJobIdEditRoute: typeof GenerationsJobIdEditRoute
   OauthDouyinCallbackRoute: typeof OauthDouyinCallbackRoute
@@ -1322,13 +1258,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1PrevisRendersRenderIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/v1/previs-groups/$groupId': {
-      id: '/api/v1/previs-groups/$groupId'
-      path: '/$groupId'
-      fullPath: '/api/v1/previs-groups/$groupId'
-      preLoaderRoute: typeof ApiV1PrevisGroupsGroupIdRouteImport
-      parentRoute: typeof ApiV1PrevisGroupsRoute
-    }
     '/api/v1/image-batches/$batchId': {
       id: '/api/v1/image-batches/$batchId'
       path: '/$batchId'
@@ -1406,13 +1335,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1ScriptsScriptIdAnimaticRouteImport
       parentRoute: typeof ApiV1ScriptsScriptIdRoute
     }
-    '/api/v1/previs/$sceneId/thumbnail': {
-      id: '/api/v1/previs/$sceneId/thumbnail'
-      path: '/thumbnail'
-      fullPath: '/api/v1/previs/$sceneId/thumbnail'
-      preLoaderRoute: typeof ApiV1PrevisSceneIdThumbnailRouteImport
-      parentRoute: typeof ApiV1PrevisSceneIdRoute
-    }
     '/api/v1/previs/$sceneId/revisions': {
       id: '/api/v1/previs/$sceneId/revisions'
       path: '/revisions'
@@ -1427,26 +1349,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1PrevisSceneIdRendersRouteImport
       parentRoute: typeof ApiV1PrevisSceneIdRoute
     }
-    '/api/v1/previs/$sceneId/fork': {
-      id: '/api/v1/previs/$sceneId/fork'
-      path: '/fork'
-      fullPath: '/api/v1/previs/$sceneId/fork'
-      preLoaderRoute: typeof ApiV1PrevisSceneIdForkRouteImport
-      parentRoute: typeof ApiV1PrevisSceneIdRoute
-    }
     '/api/v1/previs-revisions/$revisionId/source': {
       id: '/api/v1/previs-revisions/$revisionId/source'
       path: '/source'
       fullPath: '/api/v1/previs-revisions/$revisionId/source'
       preLoaderRoute: typeof ApiV1PrevisRevisionsRevisionIdSourceRouteImport
       parentRoute: typeof ApiV1PrevisRevisionsRevisionIdRoute
-    }
-    '/api/v1/previs-renders/$renderId/retry': {
-      id: '/api/v1/previs-renders/$renderId/retry'
-      path: '/retry'
-      fullPath: '/api/v1/previs-renders/$renderId/retry'
-      preLoaderRoute: typeof ApiV1PrevisRendersRenderIdRetryRouteImport
-      parentRoute: typeof ApiV1PrevisRendersRenderIdRoute
     }
     '/api/v1/previs-renders/$renderId/items': {
       id: '/api/v1/previs-renders/$renderId/items'
@@ -1460,13 +1368,6 @@ declare module '@tanstack/react-router' {
       path: '/image-assets'
       fullPath: '/api/v1/previs-renders/$renderId/image-assets'
       preLoaderRoute: typeof ApiV1PrevisRendersRenderIdImageAssetsRouteImport
-      parentRoute: typeof ApiV1PrevisRendersRenderIdRoute
-    }
-    '/api/v1/previs-renders/$renderId/cancel': {
-      id: '/api/v1/previs-renders/$renderId/cancel'
-      path: '/cancel'
-      fullPath: '/api/v1/previs-renders/$renderId/cancel'
-      preLoaderRoute: typeof ApiV1PrevisRendersRenderIdCancelRouteImport
       parentRoute: typeof ApiV1PrevisRendersRenderIdRoute
     }
     '/api/v1/previs-artifacts/$artifactId/download': {
@@ -1701,17 +1602,13 @@ const ApiV1ImageBatchesRouteWithChildren =
   ApiV1ImageBatchesRoute._addFileChildren(ApiV1ImageBatchesRouteChildren)
 
 interface ApiV1PrevisSceneIdRouteChildren {
-  ApiV1PrevisSceneIdForkRoute: typeof ApiV1PrevisSceneIdForkRoute
   ApiV1PrevisSceneIdRendersRoute: typeof ApiV1PrevisSceneIdRendersRoute
   ApiV1PrevisSceneIdRevisionsRoute: typeof ApiV1PrevisSceneIdRevisionsRoute
-  ApiV1PrevisSceneIdThumbnailRoute: typeof ApiV1PrevisSceneIdThumbnailRoute
 }
 
 const ApiV1PrevisSceneIdRouteChildren: ApiV1PrevisSceneIdRouteChildren = {
-  ApiV1PrevisSceneIdForkRoute: ApiV1PrevisSceneIdForkRoute,
   ApiV1PrevisSceneIdRendersRoute: ApiV1PrevisSceneIdRendersRoute,
   ApiV1PrevisSceneIdRevisionsRoute: ApiV1PrevisSceneIdRevisionsRoute,
-  ApiV1PrevisSceneIdThumbnailRoute: ApiV1PrevisSceneIdThumbnailRoute,
 }
 
 const ApiV1PrevisSceneIdRouteWithChildren =
@@ -1728,17 +1625,6 @@ const ApiV1PrevisRouteChildren: ApiV1PrevisRouteChildren = {
 const ApiV1PrevisRouteWithChildren = ApiV1PrevisRoute._addFileChildren(
   ApiV1PrevisRouteChildren,
 )
-
-interface ApiV1PrevisGroupsRouteChildren {
-  ApiV1PrevisGroupsGroupIdRoute: typeof ApiV1PrevisGroupsGroupIdRoute
-}
-
-const ApiV1PrevisGroupsRouteChildren: ApiV1PrevisGroupsRouteChildren = {
-  ApiV1PrevisGroupsGroupIdRoute: ApiV1PrevisGroupsGroupIdRoute,
-}
-
-const ApiV1PrevisGroupsRouteWithChildren =
-  ApiV1PrevisGroupsRoute._addFileChildren(ApiV1PrevisGroupsRouteChildren)
 
 interface ApiV1ScriptsScriptIdAnimaticRouteChildren {
   ApiV1ScriptsScriptIdAnimaticVersionVideoRoute: typeof ApiV1ScriptsScriptIdAnimaticVersionVideoRoute
@@ -1818,20 +1704,15 @@ const ApiV1ScriptsRouteWithChildren = ApiV1ScriptsRoute._addFileChildren(
 )
 
 interface ApiV1PrevisRendersRenderIdRouteChildren {
-  ApiV1PrevisRendersRenderIdCancelRoute: typeof ApiV1PrevisRendersRenderIdCancelRoute
   ApiV1PrevisRendersRenderIdImageAssetsRoute: typeof ApiV1PrevisRendersRenderIdImageAssetsRoute
   ApiV1PrevisRendersRenderIdItemsRoute: typeof ApiV1PrevisRendersRenderIdItemsRoute
-  ApiV1PrevisRendersRenderIdRetryRoute: typeof ApiV1PrevisRendersRenderIdRetryRoute
 }
 
 const ApiV1PrevisRendersRenderIdRouteChildren: ApiV1PrevisRendersRenderIdRouteChildren =
   {
-    ApiV1PrevisRendersRenderIdCancelRoute:
-      ApiV1PrevisRendersRenderIdCancelRoute,
     ApiV1PrevisRendersRenderIdImageAssetsRoute:
       ApiV1PrevisRendersRenderIdImageAssetsRoute,
     ApiV1PrevisRendersRenderIdItemsRoute: ApiV1PrevisRendersRenderIdItemsRoute,
-    ApiV1PrevisRendersRenderIdRetryRoute: ApiV1PrevisRendersRenderIdRetryRoute,
   }
 
 const ApiV1PrevisRendersRenderIdRouteWithChildren =
@@ -1880,7 +1761,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiV1ImageBatchesRoute: ApiV1ImageBatchesRouteWithChildren,
   ApiV1PlatformAccountsRoute: ApiV1PlatformAccountsRoute,
   ApiV1PrevisRoute: ApiV1PrevisRouteWithChildren,
-  ApiV1PrevisGroupsRoute: ApiV1PrevisGroupsRouteWithChildren,
+  ApiV1PrevisGroupsRoute: ApiV1PrevisGroupsRoute,
   ApiV1ScriptsRoute: ApiV1ScriptsRouteWithChildren,
   GenerationsJobIdEditRoute: GenerationsJobIdEditRoute,
   OauthDouyinCallbackRoute: OauthDouyinCallbackRoute,

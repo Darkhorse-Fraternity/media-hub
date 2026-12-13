@@ -2,7 +2,7 @@
 
 Source of truth: `GET https://media-hub.test-xm.pumpkii.click:8880/api/openapi`. OpenAPI 3.1 / API 1.9 and authenticated reference-generation capabilities were verified live on 2026-10-15; recheck the live version before using newly added fields. Authenticated requests use `Authorization: Bearer <token>`. The helper in `../scripts/media_hub_video.py` supplies that header without printing the token.
 
-Repository API `1.12.0` adds the reusable Crucible scene library and stored artifact references. These additions were verified locally and require deployment plus migrations `0028`–`0030`; they are not covered by the older live verification above. See [the white-model API workflow](../../../../docs/previs-scenes.md) and [previs-workbench](../../previs-workbench/SKILL.md) for scene/group CRUD, introductions, covers, immutable revisions, copying and asynchronous render APIs. The video helper passes generation/script JSON payloads through unchanged, including the artifact reference fields below; scene library operations use their REST endpoints directly.
+See [the white-model API workflow](../../../../docs/previs-scenes.md) for AW Three import, motion export and historical artifact retrieval. The video helper passes generation and script JSON through unchanged, including artifact reference fields.
 
 ## Generation
 

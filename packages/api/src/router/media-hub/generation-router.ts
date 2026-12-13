@@ -88,11 +88,9 @@ import { runPublishForTask, startMediaPublishScheduler } from "./runner";
 import { resolveMediaSystemSetting } from "./system-settings";
 import { buildXiaohongshuPublishPackage } from "./xiaohongshu-package";
 
-if (process.env.MEDIA_HUB_PREVIS_WORKER_ONLY !== "true") {
-  startMediaGenerationScheduler();
-  startMediaGenerationNotificationScheduler();
-  startMediaPublishScheduler();
-}
+startMediaGenerationScheduler();
+startMediaGenerationNotificationScheduler();
+startMediaPublishScheduler();
 
 function fireAndForgetGenerationPublish(taskId: string): void {
   setImmediate(() => {
